@@ -35,6 +35,6 @@ npm test           # kiểm tra bộ đọc IFC + bộ phân tích câu hỏi tr
 npm run build      # xuất ra dist/
 ```
 
-Mỗi lần push lên `main`, GitHub Actions (`.github/workflows/deploy.yml`) chạy test, build và đẩy `dist/` sang nhánh `gh-pages`. Lần đầu, vào **Settings → Pages**, chọn *Deploy from a branch* → `gh-pages` / `(root)`.
+Mỗi lần push lên `main`, GitHub Actions (`.github/workflows/deploy.yml`) chạy test, build và deploy `dist/` lên GitHub Pages. Trong **Settings → Pages**, Source cần đặt là **GitHub Actions**.
 
 Trình duyệt cần WebGL2 (bản đồ, mô hình 3D) và WebAssembly (đọc IFC).
