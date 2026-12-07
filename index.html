@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>GeoGIS Solution Lab</title>
+    <meta name="description" content="Demo giải pháp GEO/GIS, BIM và Digital Twin chạy trực tiếp trên trình duyệt: Smart Lighting Twin, IFC Copilot, số hóa bản đồ scan." />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230e7c86'/%3E%3Cpath d='M9 21l5-10 4 7 2-3 3 6z' fill='none' stroke='white' stroke-width='2'/%3E%3C/svg%3E" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  </head>
+  <body data-base="">
+    <main>
+      <section class="hero container">
+        <span class="eyebrow">● Demo chạy thật, không phải video</span>
+        <h1>Giải quyết bài toán bản đồ, BIM và vận hành hạ tầng,<br />thử ngay trên trình duyệt.</h1>
+        <p class="lead">
+          Mỗi demo bắt đầu từ một vấn đề cụ thể của doanh nghiệp, cho bạn tự thao tác với dữ liệu mẫu hoặc file của chính mình,
+          và chỉ rõ phần nào cần PoC trên dữ liệu thật để đưa vào vận hành.
+        </p>
+        <div class="row gap-s wrap">
+          <a class="btn btn-primary" href="#solutions">Xem 3 giải pháp</a>
+          <a class="btn btn-ghost" href="packages.html">Gói dịch vụ</a>
+          <button class="btn btn-ghost" data-contact>Trao đổi bài toán của bạn</button>
+        </div>
+      </section>
+
+      <section class="section container" id="solutions">
+        <div class="section-head">
+          <h2>Ba bài toán, ba demo</h2>
+          <p class="muted">Chọn bài toán gần với bạn nhất. Mỗi demo có phần “Gói” cho biết tính năng nào có ngay, tính năng nào cần PoC.</p>
+        </div>
+        <div class="cards" id="solution-cards"></div>
+      </section>
+
+      <section class="section container">
+        <div class="section-head">
+          <h2>Từ demo đến vận hành</h2>
+          <p class="muted">Bạn không cần cam kết dự án lớn ngay từ đầu. Mỗi bước có đầu ra rõ ràng để quyết định có đi tiếp hay không.</p>
+        </div>
+        <ol class="steps">
+          <li><b>Trải nghiệm</b>Dùng demo với dữ liệu mẫu hoặc file của bạn.</li>
+          <li><b>Workshop</b>1–2 tuần: chốt bài toán, dữ liệu, chỉ số thành công.</li>
+          <li><b>PoC</b>4–6 tuần trên dữ liệu thật, đo kết quả.</li>
+          <li><b>Triển khai</b>Tích hợp hệ thống, bảo mật, đào tạo.</li>
+          <li><b>Vận hành</b>Hỗ trợ, cải tiến, mở rộng phạm vi.</li>
+        </ol>
+      </section>
+
+      <section class="section container">
+        <div class="cards">
+          <div class="card">
+            <h3>Dữ liệu của bạn ở lại máy bạn</h3>
+            <p class="muted">File IFC, PDF, ảnh scan được đọc và xử lý ngay trên trình duyệt. Bản triển khai chạy được on-premise, kể cả với AI.</p>
+          </div>
+          <div class="card">
+            <h3>Chuẩn mở, không khóa nhà cung cấp</h3>
+            <p class="muted">IFC, GeoJSON, VN-2000/WGS84, 3D Tiles, MQTT. Kết nối được với phần mềm và hệ thống bạn đang dùng.</p>
+          </div>
+          <div class="card">
+            <h3>AI gắn với nghiệp vụ</h3>
+            <p class="muted">AI dùng để hỏi đáp mô hình, gợi ý điểm khống chế, phát hiện bất thường: giải quyết việc cụ thể, có kiểm chứng.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="section container">
+        <div class="banner">
+          <div>
+            <h2 style="margin-bottom: 6px">Bài toán của bạn chưa có ở đây?</h2>
+            <p>Mô tả ngắn bài toán và dữ liệu đang có. Chúng tôi đề xuất hướng làm và phạm vi PoC phù hợp.</p>
+          </div>
+          <div class="row gap-s wrap">
+            <button class="btn btn-primary" data-contact data-tier="poc">Đặt lịch workshop</button>
+            <a class="btn btn-ghost" style="color: #fff; border-color: rgba(255, 255, 255, 0.4)" id="related-link" target="_blank" rel="noopener" hidden></a>
+          </div>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="/src/home.js"></script>
+  </body>
+</html>
