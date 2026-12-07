@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Map Scan → GIS · GeoGIS Solution Lab</title>
+    <meta name="description" content="Gắn tọa độ cho bản đồ scan, bản vẽ PDF theo VN-2000 hoặc WGS84, chồng lên nền bản đồ, số hóa vùng/đường/điểm và xuất GeoJSON, world file." />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%235b6ee1'/%3E%3Cpath d='M8 10l6-2 5 2 5-2v14l-5 2-5-2-6 2z' fill='none' stroke='white' stroke-width='2'/%3E%3C/svg%3E" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <style>.split{background:var(--line);grid-template-columns:1fr 1fr;gap:1px;display:grid;position:absolute;inset:0}.split.map-only{grid-template-columns:0 1fr}.split.map-only #img-pane{visibility:hidden}.pane{background:var(--surface-2);min-width:0;min-height:0;position:relative;overflow:hidden}#img-pane{background:repeating-conic-gradient(var(--surface-2) 0 25%, var(--bg) 0 50%) 0 0 / 24px 24px}.pane-label{z-index:2;pointer-events:none;padding:6px 10px;font-size:12px;font-weight:600;top:10px;left:10px}.empty-state{text-align:center;color:var(--muted);place-items:center;padding:20px;font-size:14px;display:grid;position:absolute;inset:0}.gcp-marker{color:#fff;cursor:grab;background:#5b6ee1;border:2px solid #fff;border-radius:50%;place-items:center;width:22px;height:22px;font:700 11px system-ui,sans-serif;display:grid;box-shadow:0 1px 4px #0006}.gcp-marker.predict{color:#d64545;box-shadow:none;background:0 0;border:2px dashed #d64545}.pending-box{border-radius:var(--radius-s);background:color-mix(in srgb, #d64545 6%, var(--surface));border:1px solid #d64545;margin-bottom:12px;padding:10px 12px}.res-bad{color:var(--danger);font-weight:600}.res-ok{color:var(--ok)}.feature-row{grid-template-columns:1fr 120px auto;align-items:center;gap:6px;margin-bottom:6px;display:grid}.feature-row input,.feature-row select{padding:6px 8px;font-size:13px}@media (max-width:860px){.split{grid-template-rows:1fr 1fr;grid-template-columns:1fr}.split.map-only{grid-template-rows:0 1fr;grid-template-columns:1fr}}</style>
+    <script type="module" crossorigin src="../../assets/georef-BzKNNTEp.js"></script>
+    <link rel="modulepreload" crossorigin href="../../assets/layout-9pm_Nv4z.js">
+    <link rel="modulepreload" crossorigin href="../../assets/map-CNeZj3yi.js">
+    <link rel="stylesheet" crossorigin href="../../assets/layout-DlIoGWfN.css">
+    <link rel="stylesheet" crossorigin href="../../assets/map-qvkd0SPb.css">
+  </head>
+  <body class="app-page" data-base="../../" data-solution="georef">
+    <div class="app" id="app">
+      <aside class="side">
+        <div class="side-head">
+          <div class="row between">
+            <h1><span class="tier-pill" style="background: #5b6ee1; color: #fff">C</span> Map Scan → GIS</h1>
+            <button class="icon-btn mobile-toggle" id="collapse" aria-label="Thu gọn bảng">▾</button>
+          </div>
+          <p>Gắn tọa độ cho bản đồ scan hoặc bản vẽ PDF, chồng lên nền bản đồ số, số hóa và xuất dữ liệu GIS.</p>
+        </div>
+        <div class="tabs" role="tablist">
+          <button data-tab="src" role="tab">1. Nguồn</button>
+          <button data-tab="gcp" role="tab">2. Điểm khống chế</button>
+          <button data-tab="dig" role="tab">3. Số hóa & xuất</button>
+          <button data-tab="pkg" role="tab">Gói</button>
+        </div>
+        <div class="side-body">
+          <div data-panel="src">
+            <div class="block">
+              <h3>Bản đồ mẫu</h3>
+              <p class="small muted">Bản scan giả lập khu Hoàn Kiếm: bị xoay, lệch tỷ lệ, có lưới tọa độ VN-2000. Dùng để thử toàn bộ quy trình.</p>
+              <div class="row gap-s wrap">
+                <button class="btn btn-primary btn-sm" id="use-sample">Dùng bản đồ mẫu</button>
+                <button class="btn btn-ghost btn-sm" id="quick-demo">Xem nhanh: tự đặt 4 điểm</button>
+              </div>
+            </div>
+            <div class="block">
+              <h3>File của bạn</h3>
+              <label class="drop" id="drop" style="border: 1.5px dashed var(--line); border-radius: var(--radius-s); padding: 14px; text-align: center; font-size: 13px; color: var(--muted); cursor: pointer; font-weight: 400">
+                <input type="file" id="file" accept=".pdf,.png,.jpg,.jpeg,.webp" hidden />
+                <b style="color: var(--ink)">Kéo thả PDF / PNG / JPG</b><br />hoặc bấm để chọn (tối đa 25 MB trong bản demo)
+              </label>
+              <div id="pdf-pages" class="row gap-s" style="margin-top: 8px" hidden>
+                <label style="flex-direction: row; align-items: center; gap: 8px">Trang <input type="number" id="pdf-page" min="1" value="1" style="width: 80px" /></label>
+                <span class="small muted" id="pdf-count"></span>
+              </div>
+              <p class="small muted" style="margin-top: 8px">File được xử lý trên trình duyệt, không tải lên máy chủ.</p>
+            </div>
+            <div class="block locked-stack" id="src-locked"></div>
+          </div>
+
+          <div data-panel="gcp" hidden>
+            <div class="notice" id="gcp-help">Bấm một điểm dễ nhận ra trên ảnh (ngã tư, góc nhà, giao điểm lưới), rồi bấm đúng vị trí đó trên bản đồ, hoặc nhập tọa độ VN-2000 / WGS84.</div>
+            <div id="pending"></div>
+            <div class="block">
+              <div class="row between">
+                <h3 style="margin: 0">Phép biến đổi</h3>
+                <div class="seg" id="method">
+                  <button data-m="helmert">Helmert (≥2)</button>
+                  <button data-m="affine">Affine (≥3)</button>
+                </div>
+              </div>
+              <div class="kpis" style="margin-top: 10px" id="fit-kpis"></div>
+            </div>
+            <div class="block">
+              <h3>Danh sách điểm</h3>
+              <table class="data-table" id="gcp-table"></table>
+              <div class="row gap-s wrap" style="margin-top: 8px">
+                <button class="btn btn-ghost btn-sm" id="clear-gcp">Xóa tất cả</button>
+                <button class="btn btn-ghost btn-sm" id="toggle-view">Chỉ xem bản đồ</button>
+              </div>
+            </div>
+            <div class="block">
+              <h3>Chồng lớp</h3>
+              <label style="flex-direction: row; align-items: center; gap: 10px">Độ trong suốt <input type="range" id="opacity" min="0" max="100" value="70" /></label>
+            </div>
+            <div class="block locked-stack" id="gcp-locked"></div>
+          </div>
+
+          <div data-panel="dig" hidden>
+            <div class="notice" id="dig-help">Sau khi chồng lớp, vẽ trên bản đồ để số hóa. Bấm từng đỉnh, bấm đúp hoặc nút Hoàn tất để kết thúc.</div>
+            <div class="row gap-s wrap block" id="draw-tools">
+              <button class="btn btn-ghost btn-sm" data-draw="polygon">▱ Vùng</button>
+              <button class="btn btn-ghost btn-sm" data-draw="line">╱ Đường</button>
+              <button class="btn btn-ghost btn-sm" data-draw="point">● Điểm</button>
+              <button class="btn btn-primary btn-sm" id="finish" hidden>Hoàn tất</button>
+              <button class="btn btn-ghost btn-sm" id="cancel-draw" hidden>Hủy</button>
+            </div>
+            <div class="block" id="features"></div>
+            <div class="block">
+              <h3>Xuất dữ liệu</h3>
+              <div class="row gap-s wrap">
+                <button class="btn btn-primary btn-sm" id="exp-geojson">GeoJSON</button>
+                <button class="btn btn-ghost btn-sm" id="exp-world">Ảnh + world file</button>
+                <button class="btn btn-ghost btn-sm" id="exp-gcp">Điểm khống chế CSV</button>
+              </div>
+              <p class="small muted" style="margin-top: 6px">GeoJSON theo WGS84. World file (.pgw) theo EPSG:3857, mở được trong QGIS / ArcGIS.</p>
+            </div>
+            <div class="block locked-stack" id="dig-locked"></div>
+          </div>
+          <div data-panel="pkg" hidden id="pkg"></div>
+        </div>
+      </aside>
+      <section class="stage">
+        <div class="split" id="split">
+          <div class="pane" id="img-pane">
+            <div class="overlay-card pane-label">Ảnh nguồn</div>
+            <div class="empty-state" id="img-empty">Chọn “Dùng bản đồ mẫu” hoặc nạp file PDF / ảnh của bạn.</div>
+          </div>
+          <div class="pane"><div id="map" style="position: absolute; inset: 0"></div><div class="overlay-card pane-label">Nền bản đồ</div></div>
+        </div>
+        <div class="loading" id="loading" hidden><div style="text-align: center"><div class="spinner"></div><span id="loading-text"></span></div></div>
+      </section>
+    </div>
+  </body>
+</html>
