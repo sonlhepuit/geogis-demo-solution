@@ -184,7 +184,8 @@ export function buildRouter(map, bbox, pad = 0.004) {
     return j;
   };
 
-  function dijkstra(src, dst) {
+  // cost(aCoord, bCoord, metres) lets callers penalise or forbid edges (e.g. flooded streets)
+  function dijkstra(src, dst, cost = null) {
     const dist = new Float64Array(nodes.length).fill(Infinity);
     const prev = new Int32Array(nodes.length).fill(-1);
     const heap = [[0, src]];
@@ -193,7 +194,9 @@ export function buildRouter(map, bbox, pad = 0.004) {
       const [d, u] = pop(heap);
       if (u === dst) break;
       if (d > dist[u]) continue;
-      for (const [v, w] of adj[u]) {
+      for (const [v, w0] of adj[u]) {
+        const w = cost ? cost(nodes[u], nodes[v], w0) : w0;
+        if (!Number.isFinite(w)) continue;
         const nd = d + w;
         if (nd < dist[v]) {
           dist[v] = nd;
@@ -209,10 +212,11 @@ export function buildRouter(map, bbox, pad = 0.004) {
   }
 
   // Route between two arbitrary points; falls back to a straight line when the graph is split.
-  function route(from, to) {
+  function route(from, to, opts = {}) {
     const a = nearestNode(from);
     const b = nearestNode(to);
-    const r = a >= 0 && b >= 0 ? dijkstra(a, b) : null;
+    const r = a >= 0 && b >= 0 ? dijkstra(a, b, opts.cost || null) : null;
+    if (!r && opts.cost) return null; // no safe path
     if (!r) return { coords: [from, to], length: distanceM(from, to), straight: true };
     const coords = [from, ...r.coords, to];
     return { coords, length: r.length + distanceM(from, r.coords[0]) + distanceM(r.coords[r.coords.length - 1], to), straight: false };

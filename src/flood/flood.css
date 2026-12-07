@@ -1,0 +1,6 @@
+.rain-now { font-weight: 700; font-size: 13px; padding: 5px 10px; border-radius: 999px; background: var(--surface-2); font-variant-numeric: tabular-nums; }
+.rain-now.heavy { background: #1e88e5; color: #fff; animation: blink 1.2s ease-in-out infinite; }
+.rain-card input[type='range'] { width: 100%; margin: 8px 0 2px; accent-color: #1e88e5; }
+.depot-marker { width: 30px; height: 30px; border-radius: 8px; background: #0e7c86; color: #fff; font: 800 11px system-ui, sans-serif; display: grid; place-items: center; border: 2px solid #fff; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5); }
+.team-marker { font-size: 20px; line-height: 1; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.6)); }
+.team-marker.moving { animation: bob 0.8s ease-in-out infinite; }

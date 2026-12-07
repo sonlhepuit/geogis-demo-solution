@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Flood Twin · GeoGIS Solution Lab</title>
+    <meta name="description" content="Cảnh báo ngập đô thị: mô phỏng mưa và nước dâng trên địa hình 3D, điểm ngập và cảm biến mực nước, đường ngập theo mức, trạm bơm, điều xe bơm theo đường an toàn, cấm đường và cảnh báo người dân." />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231e88e5'/%3E%3Cpath d='M16 6c4 6 7 9 7 13a7 7 0 01-14 0c0-4 3-7 7-13z' fill='white'/%3E%3C/svg%3E" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  </head>
+  <body class="app-page lighting flood" data-base="../../" data-solution="flood">
+    <div class="app" id="app">
+      <aside class="side">
+        <div class="side-head">
+          <div class="row between">
+            <h1><span class="tier-pill" style="background: #1e88e5; color: #fff">E</span> Flood Twin</h1>
+            <button class="icon-btn mobile-toggle" id="collapse" aria-label="Thu gọn bảng">▾</button>
+          </div>
+          <p id="site-sub">Cảnh báo và điều hành ứng phó ngập đô thị, nội đô Hà Nội. Địa hình từ dữ liệu mở, mưa và sự cố là mô phỏng.</p>
+        </div>
+        <div class="tabs" role="tablist">
+          <button data-tab="overview" role="tab">Tổng quan</button>
+          <button data-tab="hotspots" role="tab">Điểm ngập <span class="badge" id="badge-hot"></span></button>
+          <button data-tab="response" role="tab">Ứng phó</button>
+          <button data-tab="scenario" role="tab">Kịch bản</button>
+          <button data-tab="pkg" role="tab">Gói</button>
+        </div>
+        <div class="side-body">
+          <div data-panel="overview" id="p-overview"></div>
+          <div data-panel="hotspots" hidden id="p-hotspots"></div>
+          <div data-panel="response" hidden id="p-response"></div>
+          <div data-panel="scenario" hidden id="p-scenario"></div>
+          <div data-panel="pkg" hidden id="pkg"></div>
+        </div>
+      </aside>
+      <section class="stage">
+        <div id="map" style="position: absolute; inset: 0"></div>
+        <div class="overlay-card map-toolbar" id="toolbar">
+          <div class="clock"><b id="clock">--:--</b><span class="small muted">mô phỏng</span></div>
+          <button class="btn btn-ghost btn-sm" id="play" title="Tạm dừng / chạy">⏸</button>
+          <div class="seg" id="speed">
+            <button data-speed="60">×60</button>
+            <button data-speed="120">×120</button>
+            <button data-speed="300">×300</button>
+          </div>
+          <span class="rain-now" id="rain-now">🌧 0 mm/h</span>
+          <span class="tb-sep"></span>
+          <button class="btn btn-ghost btn-sm" id="btn-3d" aria-pressed="false">3D địa hình</button>
+          <button class="btn btn-ghost btn-sm" id="btn-water" aria-pressed="true">Lớp nước</button>
+          <button class="btn btn-ghost btn-sm" id="btn-route">🧭 Đường an toàn</button>
+        </div>
+        <div class="draw-hint overlay-card" id="draw-hint" hidden></div>
+        <div class="feed" id="feed"></div>
+        <div class="loading" id="loading"><div style="text-align: center"><div class="spinner"></div><span id="loading-text">Đang tải địa hình và mạng đường…</span></div></div>
+        <div class="overlay-card legend" id="legend"></div>
+      </section>
+    </div>
+    <script type="module" src="/src/flood/main.js"></script>
+  </body>
+</html>

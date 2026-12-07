@@ -3,6 +3,12 @@
 .home .site-header .brand, .home .site-header .site-nav a { color: #e6eef7; }
 .home .site-header .brand small { color: #9fb0c6; }
 .home .site-header .site-nav a:hover, .home .site-header .site-nav a.active { background: rgba(255, 255, 255, 0.08); color: #fff; }
+.home .site-header .nav-dd-btn { color: #e6eef7; }
+.home .site-header .nav-dd-btn:hover, .home .site-header .nav-dd.open .nav-dd-btn { background: rgba(255, 255, 255, 0.08); color: #fff; }
+.home .site-header .nav-dd-menu a { color: var(--ink); }
+.home .site-header .nav-dd-menu a:hover { background: var(--surface-2); }
+.home.scrolled .site-header .nav-dd-btn { color: var(--ink-2); }
+@media (max-width: 900px) { .home .site-header .nav-dd-menu a { color: #e6eef7; } .home .site-header .nav-dd-menu a small { color: #9fb0c6; } .home.scrolled .site-header .nav-dd-menu a { color: var(--ink); } }
 .home .nav-toggle span { background: #fff; }
 @media (max-width: 900px) { .home .site-nav { background: #0b1826; } }
 .home.scrolled .site-header { background: color-mix(in srgb, var(--surface) 90%, transparent); border-bottom-color: var(--line); }

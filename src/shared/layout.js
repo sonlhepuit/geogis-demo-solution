@@ -16,14 +16,33 @@ export function mountChrome({ active = '' } = {}) {
     <a class="brand" href="${base}index.html">${LOGO}<span><strong>${esc(CONFIG.brand)}</strong><small>${esc(CONFIG.tagline)}</small></span></a>
     <button class="nav-toggle" aria-label="Mở menu" aria-expanded="false"><span></span><span></span><span></span></button>
     <nav class="site-nav">
-      ${SOLUTIONS.map(
-        (s) =>
-          `<a href="${base}${s.href}" class="${active === s.id ? 'active' : ''}"><span class="code" style="--accent:${s.accent}">${s.code}</span>${esc(s.name)}</a>`,
-      ).join('')}
+      <div class="nav-dd">
+        <button class="nav-dd-btn ${SOLUTIONS.some((s) => s.id === active) ? 'active' : ''}" aria-haspopup="true" aria-expanded="false">${active && SOLUTIONS.some((s) => s.id === active) ? `<span class="code" style="--accent:${SOLUTIONS.find((s) => s.id === active).accent}">${SOLUTIONS.find((s) => s.id === active).code}</span>${esc(SOLUTIONS.find((s) => s.id === active).name)}` : 'Giải pháp'} <span class="caret">▾</span></button>
+        <div class="nav-dd-menu" role="menu">
+          ${SOLUTIONS.map(
+            (s) =>
+              `<a role="menuitem" href="${base}${s.href}" class="${active === s.id ? 'active' : ''}"><span class="code" style="--accent:${s.accent}">${s.code}</span><span><b>${esc(s.name)}</b><small>${esc(s.short)}</small></span></a>`,
+          ).join('')}
+          <a role="menuitem" class="dd-all" href="${base}index.html#solutions">Xem toàn bộ danh mục →</a>
+        </div>
+      </div>
+      <a href="${base}index.html#solutions" class="nav-plain">Danh mục</a>
       <a href="${base}packages.html" class="${active === 'packages' ? 'active' : ''}">Gói dịch vụ</a>
       <button class="btn btn-primary btn-sm" data-contact>Liên hệ sale</button>
     </nav>`;
   document.body.prepend(header);
+  const dd = header.querySelector('.nav-dd');
+  const ddBtn = dd.querySelector('.nav-dd-btn');
+  const setDd = (open) => {
+    dd.classList.toggle('open', open);
+    ddBtn.setAttribute('aria-expanded', String(open));
+  };
+  ddBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setDd(!dd.classList.contains('open'));
+  });
+  document.addEventListener('click', (e) => !dd.contains(e.target) && setDd(false));
+  document.addEventListener('keydown', (e) => e.key === 'Escape' && setDd(false));
   const toggle = header.querySelector('.nav-toggle');
   toggle.addEventListener('click', () => {
     const open = header.classList.toggle('nav-open');

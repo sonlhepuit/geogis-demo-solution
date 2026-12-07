@@ -16,6 +16,7 @@ export default defineConfig({
         lighting: resolve(root, 'demos/lighting/index.html'),
         ifc: resolve(root, 'demos/ifc-copilot/index.html'),
         georef: resolve(root, 'demos/georef/index.html'),
+        flood: resolve(root, 'demos/flood/index.html'),
       },
     },
   },

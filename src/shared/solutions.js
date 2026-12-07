@@ -156,6 +156,35 @@ export const SOLUTIONS = [
       ['Triển khai on-premise, phân quyền nhiều cơ quan, chuẩn U-space / UTM', 'enterprise'],
     ],
   },
+  {
+    id: 'flood',
+    code: 'E',
+    name: 'Flood Twin',
+    short: 'Cảnh báo & ứng phó ngập đô thị',
+    href: 'demos/flood/',
+    accent: '#1e88e5',
+    tags: ['gis', 'iot', 'ai'],
+    shots: ['shots/flood-3d.jpg', 'shots/flood-ops.jpg'],
+    highlights: ['Mưa và nước dâng trên địa hình 3D', 'Cảm biến mực nước tại điểm trũng, ngưỡng 15/30/50 cm', 'Tuyến đường ngập theo mức, công trình bị ảnh hưởng', 'Đường an toàn tránh ngập cho xe cứu hộ, xe bơm', 'Trạm bơm, cấm đường, luật tự động, dự báo đỉnh ngập'],
+    problem:
+      'Mỗi trận mưa lớn, nhiều tuyến phố ngập sâu: điều hành không biết điểm nào đang ngập bao nhiêu, xe bơm đi đường nào, cần cấm đường ở đâu, báo cho ai.',
+    outcome:
+      'Bản đồ ngập thời gian thực: độ sâu từng điểm trũng, tuyến ngập theo mức, dự báo đỉnh ngập, điều xe bơm theo đường an toàn, cấm đường và cảnh báo người dân.',
+    audience: 'UBND phường/xã, công ty thoát nước, Sở Xây dựng, ban QLDA hạ tầng, khu đô thị, khu công nghiệp',
+    proof: 'Dùng lại bộ cảnh báo, luật tự động và định tuyến trên mạng đường của nền tảng Smart Lighting.',
+    features: [
+      ['Mô phỏng mưa, nước dâng trên địa hình 3D (DEM mở ~30 m)', 'demo'],
+      ['Cảm biến mực nước ở điểm trũng, ngưỡng 15/30/50 cm, cảnh báo realtime', 'demo'],
+      ['Tuyến đường ngập theo mức, số công trình bị ảnh hưởng, dự báo đỉnh ngập', 'demo'],
+      ['Đường an toàn tránh ngập, điều xe bơm / CSGT / cứu hộ, cấm đường', 'demo'],
+      ['Trạm bơm, kịch bản mưa và sự cố, luật tự động', 'demo'],
+      ['Kết nối cảm biến mực nước, trạm đo mưa, camera AI thật', 'poc'],
+      ['Mô hình thủy lực 1D/2D (SWMM, HEC-RAS) trên DEM LiDAR, mạng cống thật', 'poc'],
+      ['Dự báo ngập 1–3 giờ từ radar mưa và AI', 'poc'],
+      ['Cảnh báo người dân qua Zalo OA / SMS, điều khiển trạm bơm qua SCADA', 'enterprise'],
+      ['Tích hợp IOC, bản đồ dẫn đường, biển báo điện tử', 'enterprise'],
+    ],
+  },
 ];
 
 // Solutions in the pipeline: shown on the home page so the catalogue can grow.
