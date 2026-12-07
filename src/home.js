@@ -129,7 +129,11 @@ $('rail').innerHTML = items
         ? `<a class="btn btn-ghost btn-sm" href="${s.href}" target="_blank" rel="noopener">Xem demo liên quan ↗</a><button class="btn btn-ghost btn-sm" data-contact data-solution="other" data-note="Tôi quan tâm: ${esc(s.name)}">Trao đổi</button>`
         : `<button class="btn btn-ghost btn-sm" data-contact data-solution="other" data-note="Tôi quan tâm giải pháp đang xây dựng: ${esc(s.name)}">Đăng ký nhận demo sớm</button>`;
     return `<article class="sol" data-tags="${s.tags.join(' ')}" style="--accent:${s.accent}">
-      <div class="sol-media">${badge}${live ? `<span class="sol-code">${s.code}</span><img src="${s.shots[0]}" alt="Ảnh chụp ${esc(s.name)}" loading="lazy" draggable="false">` : art(s)}</div>
+      ${
+        live || related
+          ? `<a class="sol-media" href="${s.href}" ${related ? 'target="_blank" rel="noopener"' : ''} aria-label="${live ? 'Mở demo' : 'Xem demo liên quan'} ${esc(s.name)}" draggable="false">${badge}${live ? `<span class="sol-code">${s.code}</span><img src="${s.shots[0]}" alt="Ảnh chụp ${esc(s.name)}" loading="lazy" draggable="false">` : art(s)}<span class="sol-play">${live ? '▶ Mở demo' : '↗ Xem demo liên quan'}</span></a>`
+          : `<div class="sol-media">${badge}${art(s)}</div>`
+      }
       <div class="sol-body">
         <h3>${esc(s.name)}</h3><div class="sub">${esc(s.short)}</div>
         <p>${esc(s.problem)}</p>
@@ -170,8 +174,9 @@ window.addEventListener('resize', updateRail);
 updateRail();
 // drag to scroll with the mouse
 let drag = null;
+let justDragged = false;
 rail.addEventListener('pointerdown', (e) => {
-  if (e.pointerType !== 'mouse' || e.target.closest('a,button')) return;
+  if (e.pointerType !== 'mouse' || e.button !== 0 || e.target.closest('button, .sol-body a')) return;
   drag = { x: e.clientX, left: rail.scrollLeft, moved: false };
 });
 window.addEventListener('pointermove', (e) => {
@@ -186,11 +191,21 @@ window.addEventListener('pointermove', (e) => {
 window.addEventListener('pointerup', () => {
   if (!drag) return;
   rail.classList.remove('dragging');
+  justDragged = drag.moved;
   drag = null;
+  setTimeout(() => (justDragged = false), 0);
   // snap to the closest card after a drag
   const s = step();
   rail.scrollTo({ left: Math.round(rail.scrollLeft / s) * s, behavior: 'smooth' });
 });
+// a drag that started on a card image must not open the demo
+rail.addEventListener('click', (e) => {
+  if (justDragged) {
+    e.preventDefault();
+    e.stopPropagation();
+  }
+}, true);
+rail.addEventListener('dragstart', (e) => e.preventDefault());
 rail.addEventListener('keydown', (e) => {
   if (e.key === 'ArrowRight') rail.scrollBy({ left: step(), behavior: 'smooth' });
   if (e.key === 'ArrowLeft') rail.scrollBy({ left: -step(), behavior: 'smooth' });

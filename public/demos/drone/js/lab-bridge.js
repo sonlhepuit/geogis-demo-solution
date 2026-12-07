@@ -22,4 +22,16 @@
     <button aria-label="Ẩn" title="Ẩn">✕</button>`;
   bar.querySelector('button').onclick = () => bar.remove();
   document.body.append(bar);
+
+  // The app's logo in the top bar returns to the site home page.
+  const brand = document.querySelector('.topbar .brand');
+  if (brand) {
+    brand.setAttribute('role', 'link');
+    brand.setAttribute('tabindex', '0');
+    brand.title = 'Về trang chủ GeoGIS Solution Lab';
+    brand.style.cursor = 'pointer';
+    const go = () => (location.href = '../../index.html');
+    brand.addEventListener('click', go);
+    brand.addEventListener('keydown', (e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), go()));
+  }
 })();
