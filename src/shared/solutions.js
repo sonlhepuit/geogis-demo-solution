@@ -49,6 +49,9 @@ export const SOLUTIONS = [
     short: 'Vận hành chiếu sáng đô thị',
     href: 'demos/lighting/',
     accent: '#f2a93b',
+    tags: ['iot', 'gis', 'ai'],
+    shots: ['shots/lighting-3d.jpg', 'shots/lighting-ops.jpg', 'shots/lighting-field.jpg'],
+    highlights: ['Điều khiển & lập lịch theo đèn, tuyến, phường', 'Cảnh báo theo ngưỡng, nhấp nháy realtime', '12 kịch bản sự cố, luật tự động', 'Giao việc, lộ trình & app thợ, duyệt kế hoạch', 'Bản đồ 3D, ranh giới hành chính'],
     problem:
       'Hàng nghìn đèn đường bật tắt theo giờ cố định, hỏng chỉ biết khi dân phản ánh, thợ đi sửa không có lộ trình, tiền điện không đo được theo tuyến.',
     outcome:
@@ -77,6 +80,9 @@ export const SOLUTIONS = [
     short: 'Hỏi đáp mô hình BIM',
     href: 'demos/ifc-copilot/',
     accent: '#0e7c86',
+    tags: ['bim', 'ai'],
+    shots: ['shots/ifc-copilot.jpg'],
+    highlights: ['Đọc IFC ngay trên trình duyệt (WebAssembly)', 'Hỏi tiếng Việt / Anh, trả lời kèm tô sáng 3D', 'Bóc diện tích, khối lượng theo tầng / loại', 'Xem thuộc tính, xuất CSV cho Excel'],
     problem:
       'Chủ đầu tư và quản lý dự án cần số liệu từ mô hình BIM nhưng phải chờ kỹ sư mở phần mềm chuyên dụng để tra cứu, bóc tách.',
     outcome:
@@ -101,6 +107,9 @@ export const SOLUTIONS = [
     short: 'Số hóa bản đồ, bản vẽ PDF',
     href: 'demos/georef/',
     accent: '#5b6ee1',
+    tags: ['gis', 'ai'],
+    shots: ['shots/georef.jpg'],
+    highlights: ['Nạp PDF / ảnh scan, đặt điểm khống chế', 'Nhập tọa độ VN-2000 theo tỉnh hoặc WGS84', 'Helmert / Affine kèm sai số RMS', 'Số hóa vùng, đường, điểm; xuất GeoJSON'],
     problem:
       'Bản đồ địa chính, quy hoạch, hiện trạng vẫn nằm trong PDF hoặc giấy scan: không chồng lên bản đồ số được, không đo đạc, không truy vấn.',
     outcome:
@@ -119,6 +128,60 @@ export const SOLUTIONS = [
       ['Đưa thẳng lên GeoServer / ArcGIS / hệ thống GIS nội bộ', 'enterprise'],
     ],
   },
+];
+
+// Solutions in the pipeline: shown on the home page so the catalogue can grow.
+export const UPCOMING = [
+  {
+    id: 'twin3d',
+    name: 'Digital Twin hạ tầng 3D',
+    short: 'CesiumJS · 3D Tiles · BIM–GIS',
+    accent: '#22c3e6',
+    tags: ['gis', 'bim'],
+    status: 'related',
+    problem: 'Quản lý tài sản cầu đường, đô thị, công trình ngầm trên một mô hình 3D thống nhất, có dữ liệu cảm biến.',
+    href: 'https://gis.bachasoftware.com/',
+    icon: 'cube',
+  },
+  {
+    id: 'odoo-ai',
+    name: 'Odoo + AI cho doanh nghiệp',
+    short: 'ERP · xử lý chứng từ · trợ lý số liệu',
+    accent: '#a26bdb',
+    tags: ['erp', 'ai'],
+    status: 'soon',
+    problem: 'Đọc hóa đơn, chứng từ thành bút toán; hỏi đáp số liệu bán hàng, tồn kho bằng ngôn ngữ tự nhiên.',
+    icon: 'erp',
+  },
+  {
+    id: 'sat-change',
+    name: 'Giám sát biến động từ ảnh vệ tinh',
+    short: 'Sentinel-2 · phát hiện thay đổi',
+    accent: '#2f9e6b',
+    tags: ['gis', 'ai'],
+    status: 'soon',
+    problem: 'Phát hiện xây dựng trái phép, mất rừng, biến động đất đai bằng cách so sánh ảnh nhiều thời điểm.',
+    icon: 'sat',
+  },
+  {
+    id: 'field-ai',
+    name: 'Nhật ký hiện trường AI',
+    short: 'Ảnh + GPS → phân loại lỗi → báo cáo',
+    accent: '#ff7a59',
+    tags: ['ai', 'iot'],
+    status: 'soon',
+    problem: 'Chụp ảnh lỗi tại công trường, AI phân loại, ghim lên bản đồ và tự sinh báo cáo nghiệm thu.',
+    icon: 'camera',
+  },
+];
+
+export const CATEGORIES = [
+  ['all', 'Tất cả'],
+  ['gis', 'GIS & bản đồ'],
+  ['bim', 'BIM & 3D'],
+  ['iot', 'IoT & đô thị'],
+  ['ai', 'AI'],
+  ['erp', 'Doanh nghiệp'],
 ];
 
 export const tierName = (id) => TIERS.find((t) => t.id === id)?.name ?? id;

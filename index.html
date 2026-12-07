@@ -10,70 +10,112 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   </head>
-  <body data-base="">
+  <body data-base="" class="home">
     <main>
-      <section class="hero container">
-        <span class="eyebrow">● Demo chạy thật, không phải video</span>
-        <h1>Giải quyết bài toán bản đồ, BIM và vận hành hạ tầng,<br />thử ngay trên trình duyệt.</h1>
-        <p class="lead">
-          Mỗi demo bắt đầu từ một vấn đề cụ thể của doanh nghiệp, cho bạn tự thao tác với dữ liệu mẫu hoặc file của chính mình,
-          và chỉ rõ phần nào cần PoC trên dữ liệu thật để đưa vào vận hành.
-        </p>
-        <div class="row gap-s wrap">
-          <a class="btn btn-primary" href="#solutions">Xem 3 giải pháp</a>
-          <a class="btn btn-ghost" href="packages.html">Gói dịch vụ</a>
-          <button class="btn btn-ghost" data-contact>Trao đổi bài toán của bạn</button>
+      <!-- HERO -->
+      <section class="hx">
+        <canvas class="hx-bg" id="hx-bg" aria-hidden="true"></canvas>
+        <div class="hx-glow" aria-hidden="true"></div>
+        <div class="container hx-grid">
+          <div class="hx-copy">
+            <span class="hx-eyebrow"><span class="live-dot"></span> Demo chạy thật, không phải video</span>
+            <h1>Bản đồ, BIM và vận hành hạ tầng<br /><span class="grad">thử ngay trên trình duyệt.</span></h1>
+            <p class="hx-lead">Mỗi demo bắt đầu từ một bài toán thật của doanh nghiệp. Bạn tự thao tác với dữ liệu mẫu hoặc file của chính mình, rồi quyết định có cần PoC trên dữ liệu thật hay không.</p>
+            <div class="row gap-s wrap">
+              <a class="btn btn-primary btn-lg" href="#solutions">Khám phá giải pháp →</a>
+              <button class="btn btn-glass btn-lg" data-contact>Trao đổi bài toán</button>
+            </div>
+            <dl class="hx-stats" id="hx-stats"></dl>
+          </div>
+          <div class="hx-show" id="hx-show" aria-roledescription="carousel" aria-label="Ảnh chụp các demo">
+            <div class="device">
+              <div class="device-bar"><span></span><span></span><span></span><b id="show-url">demos/lighting</b></div>
+              <div class="device-screen" id="show-track"></div>
+            </div>
+            <div class="show-meta">
+              <div><b id="show-title"></b><span id="show-sub"></span></div>
+              <a class="btn btn-glass btn-sm" id="show-open" href="#">Mở demo</a>
+            </div>
+            <div class="show-dots" id="show-dots" role="tablist"></div>
+          </div>
+        </div>
+        <div class="hx-fade" aria-hidden="true"></div>
+      </section>
+
+      <!-- TECH MARQUEE -->
+      <section class="marquee" aria-label="Công nghệ và chuẩn mở">
+        <div class="marquee-track" id="marquee"></div>
+      </section>
+
+      <!-- SOLUTIONS CAROUSEL -->
+      <section class="section" id="solutions">
+        <div class="container">
+          <div class="sol-head" data-reveal>
+            <div>
+              <span class="kicker">Danh mục giải pháp</span>
+              <h2>Chọn bài toán gần với bạn nhất</h2>
+              <p class="muted" id="sol-count"></p>
+            </div>
+            <div class="row gap-s">
+              <button class="nav-btn" id="sol-prev" aria-label="Trước">‹</button>
+              <button class="nav-btn" id="sol-next" aria-label="Sau">›</button>
+            </div>
+          </div>
+          <div class="filters" id="filters" role="tablist" data-reveal></div>
+        </div>
+        <div class="rail-wrap">
+          <div class="rail" id="rail" tabindex="0" aria-label="Danh sách giải pháp, vuốt ngang để xem thêm"></div>
+        </div>
+        <div class="container"><div class="rail-progress"><span id="rail-bar"></span></div></div>
+      </section>
+
+      <!-- SPOTLIGHT -->
+      <section class="section spot" id="spotlight">
+        <div class="container">
+          <div data-reveal style="max-width: 720px; margin-bottom: 26px">
+            <span class="kicker">Bên trong mỗi demo</span>
+            <h2>Không phải ảnh minh họa: đây là phần mềm đang chạy</h2>
+          </div>
+          <div class="spot-tabs" id="spot-tabs" role="tablist" data-reveal></div>
+          <div class="spot-body" id="spot-body" data-reveal></div>
         </div>
       </section>
 
-      <section class="section container" id="solutions">
-        <div class="section-head">
-          <h2>Ba bài toán, ba demo</h2>
-          <p class="muted">Chọn bài toán gần với bạn nhất. Mỗi demo có phần “Gói” cho biết tính năng nào có ngay, tính năng nào cần PoC.</p>
-        </div>
-        <div class="cards" id="solution-cards"></div>
-      </section>
-
-      <section class="section container">
-        <div class="section-head">
-          <h2>Từ demo đến vận hành</h2>
-          <p class="muted">Bạn không cần cam kết dự án lớn ngay từ đầu. Mỗi bước có đầu ra rõ ràng để quyết định có đi tiếp hay không.</p>
-        </div>
-        <ol class="steps">
-          <li><b>Trải nghiệm</b>Dùng demo với dữ liệu mẫu hoặc file của bạn.</li>
-          <li><b>Workshop</b>1–2 tuần: chốt bài toán, dữ liệu, chỉ số thành công.</li>
-          <li><b>PoC</b>4–6 tuần trên dữ liệu thật, đo kết quả.</li>
-          <li><b>Triển khai</b>Tích hợp hệ thống, bảo mật, đào tạo.</li>
-          <li><b>Vận hành</b>Hỗ trợ, cải tiến, mở rộng phạm vi.</li>
-        </ol>
-      </section>
-
-      <section class="section container">
-        <div class="cards">
-          <div class="card">
-            <h3>Dữ liệu của bạn ở lại máy bạn</h3>
-            <p class="muted">File IFC, PDF, ảnh scan được đọc và xử lý ngay trên trình duyệt. Bản triển khai chạy được on-premise, kể cả với AI.</p>
+      <!-- PROCESS -->
+      <section class="section">
+        <div class="container">
+          <div data-reveal style="max-width: 720px; margin-bottom: 30px">
+            <span class="kicker">Cách chúng ta làm việc</span>
+            <h2>Từ demo đến vận hành, từng bước có kết quả đo được</h2>
           </div>
-          <div class="card">
-            <h3>Chuẩn mở, không khóa nhà cung cấp</h3>
-            <p class="muted">IFC, GeoJSON, VN-2000/WGS84, 3D Tiles, MQTT. Kết nối được với phần mềm và hệ thống bạn đang dùng.</p>
-          </div>
-          <div class="card">
-            <h3>AI gắn với nghiệp vụ</h3>
-            <p class="muted">AI dùng để hỏi đáp mô hình, gợi ý điểm khống chế, phát hiện bất thường: giải quyết việc cụ thể, có kiểm chứng.</p>
-          </div>
+          <ol class="timeline-x" data-reveal>
+            <li><span class="tn">1</span><b>Trải nghiệm</b><p>Dùng demo với dữ liệu mẫu hoặc file của bạn.</p><em>Hôm nay</em></li>
+            <li><span class="tn">2</span><b>Workshop</b><p>Chốt bài toán, dữ liệu và chỉ số thành công.</p><em>1–2 tuần</em></li>
+            <li><span class="tn">3</span><b>PoC</b><p>Chạy trên dữ liệu thật, đo kết quả, báo cáo chi phí.</p><em>4–6 tuần</em></li>
+            <li><span class="tn">4</span><b>Triển khai</b><p>Tích hợp hệ thống, bảo mật, đào tạo người dùng.</p><em>Theo dự án</em></li>
+            <li><span class="tn">5</span><b>Vận hành</b><p>Hỗ trợ, cải tiến, mở rộng phạm vi.</p><em>Dài hạn</em></li>
+          </ol>
         </div>
       </section>
 
-      <section class="section container">
-        <div class="banner">
-          <div>
-            <h2 style="margin-bottom: 6px">Bài toán của bạn chưa có ở đây?</h2>
-            <p>Mô tả ngắn bài toán và dữ liệu đang có. Chúng tôi đề xuất hướng làm và phạm vi PoC phù hợp.</p>
-          </div>
-          <div class="row gap-s wrap">
-            <button class="btn btn-primary" data-contact data-tier="poc">Đặt lịch workshop</button>
-            <a class="btn btn-ghost" style="color: #fff; border-color: rgba(255, 255, 255, 0.4)" id="related-link" target="_blank" rel="noopener" hidden></a>
+      <!-- VALUES -->
+      <section class="section">
+        <div class="container values" id="values"></div>
+      </section>
+
+      <!-- CTA -->
+      <section class="section">
+        <div class="container">
+          <div class="cta-x" data-reveal>
+            <canvas class="cta-bg" id="cta-bg" aria-hidden="true"></canvas>
+            <div class="cta-copy">
+              <h2>Bài toán của bạn chưa có ở đây?</h2>
+              <p>Mô tả ngắn bài toán và dữ liệu đang có. Chúng tôi đề xuất hướng làm và phạm vi PoC phù hợp.</p>
+            </div>
+            <div class="row gap-s wrap">
+              <button class="btn btn-primary btn-lg" data-contact data-tier="poc">Đặt lịch workshop</button>
+              <a class="btn btn-glass btn-lg" href="packages.html">Xem gói dịch vụ</a>
+            </div>
           </div>
         </div>
       </section>
