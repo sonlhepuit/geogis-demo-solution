@@ -1,0 +1,1564 @@
+/* css/drone.css - Specialized styles for Hanoi Drone UTM, FIDS Airport Board, Obstacle Radar & BQP Licenses */
+
+:root {
+  --drone-cyan: #00f0ff;
+  --drone-blue: #3b82f6;
+  --drone-green: #10b981;
+  --drone-orange: #ff9500;
+  --drone-red: #ff3b30;
+  --drone-purple: #a855f7;
+  --drone-vtol: #f59e0b;
+  --drone-jammed: #d946ef;
+  --fids-yellow: #fbbf24;
+  --fids-green: #34d399;
+}
+
+/* Panel customizations */
+.panel.left {
+  width: 330px;
+}
+.panel.right {
+  width: 380px;
+}
+.panel.bottom {
+  bottom: 12px;
+  width: min(880px, calc(100% - 740px));
+  min-width: 480px;
+  padding: 8px 14px;
+}
+
+/* Inspector Mode Switcher */
+.ins-mode-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  background: var(--bg-2);
+  border-radius: 8px;
+  padding: 3px;
+  margin-bottom: 10px;
+}
+.ins-mode-tabs button {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 6px 4px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.ins-mode-tabs button.active {
+  background: var(--panel-solid);
+  color: var(--text);
+  box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+}
+
+/* Official BQP Flight License Certificate Card in Inspector */
+.license-cert-box {
+  background: linear-gradient(135deg, rgba(13, 24, 41, 0.95), rgba(20, 35, 60, 0.95));
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  position: relative;
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.35);
+}
+.license-cert-box::before {
+  content: "★";
+  position: absolute;
+  right: 10px;
+  top: 8px;
+  font-size: 20px;
+  color: rgba(245, 158, 11, 0.3);
+}
+.license-cert-header {
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--fids-yellow);
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.license-cert-code {
+  font-family: var(--mono);
+  font-size: 15px;
+  font-weight: 700;
+  color: #fff;
+  margin: 3px 0;
+}
+.license-cert-auth {
+  font-size: 11px;
+  color: var(--muted);
+}
+.license-cert-hash {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  color: var(--drone-cyan);
+  margin-top: 4px;
+  display: flex;
+  justify-content: space-between;
+}
+
+/* Airport FIDS (Flight Information Display System) Board */
+.fids-board {
+  background: #020610;
+  border: 1px solid rgba(251, 191, 36, 0.3);
+  border-radius: 8px;
+  padding: 10px;
+  margin-top: 8px;
+  font-family: var(--mono);
+}
+.fids-header-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px dashed rgba(255, 255, 255, 0.15);
+  padding-bottom: 6px;
+  margin-bottom: 8px;
+  font-size: 11.5px;
+  color: var(--fids-yellow);
+  font-weight: 700;
+}
+.fids-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+}
+.fids-table th {
+  text-align: left;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 500;
+  padding: 3px 4px;
+  border-bottom: 1px solid var(--border);
+}
+.fids-table td {
+  padding: 5px 4px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  color: #fff;
+  white-space: nowrap;
+}
+.fids-table tr:hover td {
+  background: rgba(251, 191, 36, 0.08);
+}
+.fids-status-boarding {
+  color: var(--fids-yellow);
+  animation: pulse 1.2s infinite;
+}
+.fids-status-enroute {
+  color: var(--drone-cyan);
+}
+.fids-status-inbound {
+  color: var(--fids-green);
+}
+
+/* Badge tags */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.badge.enroute {
+  background: rgba(0, 240, 255, 0.15);
+  color: var(--drone-cyan);
+  border: 1px solid rgba(0, 240, 255, 0.4);
+}
+.badge.delivering {
+  background: rgba(255, 149, 0, 0.2);
+  color: var(--drone-orange);
+  border: 1px solid rgba(255, 149, 0, 0.5);
+  animation: pulse 1.5s infinite;
+}
+.badge.charging {
+  background: rgba(16, 185, 129, 0.15);
+  color: var(--drone-green);
+  border: 1px solid rgba(16, 185, 129, 0.4);
+}
+.badge.returning {
+  background: rgba(59, 130, 246, 0.15);
+  color: var(--drone-blue);
+  border: 1px solid rgba(59, 130, 246, 0.4);
+}
+.badge.danger, .badge.conflict {
+  background: rgba(255, 59, 48, 0.25);
+  color: var(--drone-red);
+  border: 1px solid rgba(255, 59, 48, 0.6);
+  animation: flash-red 0.8s infinite;
+}
+.badge.jammed {
+  background: rgba(217, 70, 239, 0.25);
+  color: var(--drone-jammed);
+  border: 1px solid rgba(217, 70, 239, 0.7);
+  animation: flash-jammed 0.6s infinite;
+}
+.badge.vtol {
+  background: rgba(245, 158, 11, 0.18);
+  color: var(--drone-vtol);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+}
+.badge.badge-cyan {
+  background: rgba(0, 240, 255, 0.15);
+  color: #00f0ff;
+  border: 1px solid rgba(0, 240, 255, 0.4);
+}
+.badge.badge-blue {
+  background: rgba(59, 130, 246, 0.15);
+  color: #60a5fa;
+  border: 1px solid rgba(59, 130, 246, 0.4);
+}
+.badge.badge-green {
+  background: rgba(16, 185, 129, 0.15);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.4);
+}
+.badge.badge-red {
+  background: rgba(239, 68, 68, 0.2);
+  color: #f87171;
+  border: 1px solid rgba(239, 68, 68, 0.5);
+}
+.badge.badge-amber {
+  background: rgba(245, 158, 11, 0.18);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.75; transform: scale(0.98); }
+}
+
+@keyframes flash-red {
+  0%, 100% { background: rgba(255, 59, 48, 0.2); border-color: rgba(255, 59, 48, 0.5); }
+  50% { background: rgba(255, 59, 48, 0.55); border-color: #ff3b30; color: #fff; }
+}
+
+@keyframes flash-jammed {
+  0%, 100% { background: rgba(217, 70, 239, 0.25); border-color: rgba(217, 70, 239, 0.6); }
+  50% { background: rgba(217, 70, 239, 0.75); border-color: #f43f5e; color: #fff; }
+}
+
+/* Stratification Slicer Buttons */
+.tier-slicer {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 5px;
+  margin-top: 6px;
+}
+.tier-slicer .btn {
+  font-size: 11px;
+  padding: 5px 6px;
+  border-radius: 7px;
+  justify-content: flex-start;
+}
+.tier-slicer .btn.on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* Quick Camera Buttons */
+.camera-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+  margin-top: 4px;
+}
+.camera-grid .btn {
+  font-size: 11px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  justify-content: flex-start;
+}
+.camera-grid .btn.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* Telemetry Gauges */
+.telemetry-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 10px 0;
+}
+.gauge-card {
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+.gauge-card .title {
+  font-size: 11px;
+  color: var(--muted);
+  text-transform: uppercase;
+}
+.gauge-card .metric {
+  font-size: 20px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+.gauge-card .metric small {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--muted);
+  margin-left: 2px;
+}
+
+/* Battery Progress Bar */
+.battery-bar-wrap {
+  width: 100%;
+  height: 8px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 4px;
+  overflow: hidden;
+  margin-top: 6px;
+}
+.battery-bar-fill {
+  height: 100%;
+  width: 80%;
+  background: linear-gradient(90deg, #10b981, #5fb645);
+  border-radius: 4px;
+  transition: width 0.3s ease, background 0.3s ease;
+}
+
+/* Altitude Profile Canvas */
+#altitude-chart {
+  display: block;
+  width: 100%;
+  height: 105px;
+  background: rgba(5, 8, 16, 0.75);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  margin: 8px 0;
+}
+
+/* Conflict & Jamming Banners */
+.conflict-banner {
+  background: rgba(255, 59, 48, 0.15);
+  border: 1px solid rgba(255, 59, 48, 0.4);
+  border-radius: 8px;
+  padding: 7px 10px;
+  margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: #ff857d;
+}
+.jamming-banner {
+  background: rgba(217, 70, 239, 0.2);
+  border: 1px solid rgba(217, 70, 239, 0.6);
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: #f472b6;
+  animation: pulse 1.2s infinite;
+}
+
+/* FPV / Belly Camera PiP with Obstacle Radar Window */
+.pip-hud-window {
+  position: absolute;
+  right: 400px;
+  bottom: 14px;
+  width: 320px;
+  height: 220px;
+  background: rgba(5, 8, 16, 0.94);
+  border: 1px solid rgba(0, 240, 255, 0.4);
+  border-radius: 10px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.75);
+  backdrop-filter: blur(8px);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.pip-hud-window.minimized {
+  height: 36px;
+  width: 180px;
+}
+.pip-header {
+  height: 30px;
+  background: rgba(13, 24, 41, 0.95);
+  border-bottom: 1px solid var(--border);
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--drone-cyan);
+}
+.pip-header button {
+  background: none;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 2px 4px;
+}
+#pip-canvas {
+  width: 100%;
+  height: calc(100% - 30px);
+  background: #020611;
+  display: block;
+}
+
+/* Bottom Flight Tracker */
+.tracker-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.flight-list {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scrollbar-width: thin;
+}
+.flight-chip {
+  flex: 0 0 160px;
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 8px;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+.flight-chip:hover, .flight-chip.selected {
+  border-color: var(--accent);
+  background: rgba(95, 182, 69, 0.12);
+}
+.flight-chip.in-conflict {
+  border-color: var(--drone-red);
+  background: rgba(255, 59, 48, 0.15);
+  animation: pulse 1s infinite;
+}
+.flight-chip.is-jammed {
+  border-color: var(--drone-jammed);
+  background: rgba(217, 70, 239, 0.2);
+  animation: flash-jammed 0.8s infinite;
+}
+.chip-top {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  margin-bottom: 2px;
+}
+.chip-name {
+  font-weight: 600;
+  color: var(--text);
+}
+.chip-progress-bar {
+  width: 100%;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 2px;
+  margin-top: 4px;
+  overflow: hidden;
+}
+.chip-progress-fill {
+  height: 100%;
+  background: var(--drone-cyan);
+}
+
+/* Modals */
+.modal-overlay,
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.75);
+  backdrop-filter: blur(5px);
+  z-index: 100;
+  display: grid;
+  place-items: center;
+}
+.modal-content,
+.modal {
+  background: var(--panel-solid);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  width: 700px;
+  max-width: 92vw;
+  max-height: 85vh;
+  overflow-y: auto;
+  padding: 20px 24px;
+}
+.modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 10px;
+}
+.modal-title {
+  font-size: 16px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.license-card {
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px;
+  margin-bottom: 10px;
+}
+.license-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.license-name {
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--text);
+}
+.license-meta {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.inspector-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+/* ----------------- WEATHER & SENSOR STYLES ----------------- */
+.weather-selector-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.weather-selector-grid .btn.on {
+  background: rgba(0, 240, 255, 0.18) !important;
+  border-color: var(--drone-cyan) !important;
+  color: var(--drone-cyan) !important;
+  box-shadow: 0 0 10px rgba(0, 240, 255, 0.25);
+}
+.weather-info-box {
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 6px;
+  padding: 8px 10px;
+}
+.weather-metrics-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  font-family: var(--mono);
+  color: var(--text);
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  padding-top: 6px;
+}
+.weather-metrics-row b {
+  color: var(--drone-cyan);
+}
+.weather-alert-banner {
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: rgba(239, 68, 68, 0.2);
+  border: 1px solid #ef4444;
+  color: #fca5a5;
+  font-size: 10.5px;
+  font-weight: 600;
+  text-align: center;
+  animation: pulseAlert 1.5s infinite;
+}
+
+/* ----------------- LIVE DETAIL OBSTACLE RADAR ----------------- */
+.drone-radar-card {
+  margin-top: 12px;
+  background: rgba(5, 8, 16, 0.7);
+  border: 1px solid rgba(0, 240, 255, 0.25);
+  border-radius: 8px;
+  padding: 8px;
+  box-shadow: inset 0 0 15px rgba(0, 240, 255, 0.05);
+}
+.drone-radar-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--drone-cyan);
+  margin-bottom: 6px;
+  letter-spacing: 0.03em;
+}
+.radar-live-tag {
+  font-size: 9.5px;
+  color: #10b981;
+  font-family: var(--mono);
+  animation: pulseDot 1s infinite alternate;
+}
+.radar-legend-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 9.5px;
+  color: var(--muted);
+  margin-top: 6px;
+  padding: 0 4px;
+}
+.radar-readout-text {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: #93c5fd;
+  text-align: center;
+  margin-top: 4px;
+  padding: 4px;
+  background: rgba(15, 23, 42, 0.6);
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+/* ----------------- FLIGHT ITINERARY STEPPER ----------------- */
+.flight-itinerary-box {
+  background: rgba(15, 23, 42, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+}
+.itinerary-progress-wrap {
+  height: 5px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.itinerary-progress-bar {
+  height: 100%;
+  background: linear-gradient(90deg, #00f0ff, #10b981, #f59e0b);
+  transition: width 0.3s ease;
+}
+.itinerary-progress-stats {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10.5px;
+  font-family: var(--mono);
+  color: var(--muted);
+  margin-top: 4px;
+  margin-bottom: 8px;
+}
+.itinerary-stepper {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  position: relative;
+  padding-left: 14px;
+}
+.itinerary-stepper::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 6px;
+  bottom: 6px;
+  width: 2px;
+  background: rgba(255, 255, 255, 0.12);
+}
+.itinerary-step {
+  position: relative;
+  font-size: 11px;
+  color: var(--muted);
+}
+.itinerary-step::before {
+  content: "";
+  position: absolute;
+  left: -14px;
+  top: 3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #334155;
+  border: 2px solid #0f172a;
+}
+.itinerary-step.completed {
+  color: #64748b;
+}
+.itinerary-step.completed::before {
+  background: #10b981;
+}
+.itinerary-step.active {
+  color: #f8fafc;
+  font-weight: 600;
+}
+.itinerary-step.active::before {
+  background: #00f0ff;
+  box-shadow: 0 0 8px #00f0ff;
+}
+.itinerary-step-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.itinerary-step-sub {
+  font-size: 9.5px;
+  color: var(--muted);
+  font-family: var(--mono);
+  margin-top: 1px;
+}
+
+/* ----------------- ACTION TOAST FEEDBACK ----------------- */
+.action-toast {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: rgba(0, 240, 255, 0.15);
+  border: 1px solid var(--drone-cyan);
+  color: #e0f2fe;
+  font-size: 11px;
+  line-height: 1.4;
+  animation: fadeIn 0.25s ease;
+}
+@keyframes pulseDot {
+  0% { opacity: 0.4; }
+  100% { opacity: 1; }
+}
+@keyframes pulseAlert {
+  0%, 100% { opacity: 0.8; }
+  50% { opacity: 1; transform: scale(1.01); }
+}
+
+/* ----------------- VERTIPORT FIDS TABS & CLICKABLE ROWS ----------------- */
+.fids-tabs-row {
+  display: flex;
+  gap: 4px;
+  margin: 6px 0 4px;
+  background: rgba(15, 23, 42, 0.6);
+  padding: 3px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+.fids-tab-btn {
+  flex: 1;
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+  padding: 5px 4px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  white-space: nowrap;
+  text-align: center;
+}
+.fids-tab-btn:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.05);
+}
+.fids-tab-btn.active {
+  background: rgba(0, 240, 255, 0.2);
+  color: var(--drone-cyan);
+  border: 1px solid rgba(0, 240, 255, 0.4);
+  box-shadow: 0 0 8px rgba(0, 240, 255, 0.2);
+}
+.fids-clickable-row {
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.1s ease;
+}
+.fids-clickable-row:hover {
+  background: rgba(0, 240, 255, 0.16) !important;
+}
+.fids-clickable-row:active {
+  background: rgba(0, 240, 255, 0.25) !important;
+}
+
+/* ---------------------------------------------------- V7 ADVANCED FEATURES STYLING */
+
+/* FLIR Thermal Vision Filter */
+.thermal-flir-active #map canvas {
+  filter: contrast(180%) saturate(220%) hue-rotate(180deg) invert(15%);
+}
+.thermal-flir-active {
+  box-shadow: inset 0 0 100px rgba(255, 69, 0, 0.4);
+}
+
+/* SAR Emergency Banner */
+.sar-emergency-banner {
+  position: absolute;
+  top: calc(var(--topbar-h) + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: linear-gradient(90deg, rgba(239, 68, 68, 0.92), rgba(37, 99, 235, 0.92));
+  color: #ffffff;
+  padding: 8px 24px;
+  border-radius: 30px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  z-index: 50;
+  box-shadow: 0 0 25px rgba(239, 68, 68, 0.7);
+  animation: sarPulse 1.2s infinite alternate ease-in-out;
+  pointer-events: none;
+}
+@keyframes sarPulse {
+  from { opacity: 0.85; transform: translateX(-50%) scale(0.98); }
+  to { opacity: 1.0; transform: translateX(-50%) scale(1.02); }
+}
+
+/* Cockpit HUD Overlay */
+.cockpit-hud-container {
+  position: absolute;
+  inset: var(--topbar-h) 0 0 0;
+  pointer-events: none;
+  z-index: 20;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+.cockpit-proximity-banner {
+  position: absolute;
+  bottom: 80px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(239, 68, 68, 0.92);
+  color: #ffffff;
+  padding: 6px 18px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  font-family: var(--mono);
+  box-shadow: 0 0 18px rgba(239, 68, 68, 0.8);
+  animation: blinkWarn 0.6s infinite alternate;
+}
+@keyframes blinkWarn {
+  from { opacity: 0.7; }
+  to { opacity: 1; }
+}
+
+/* 24-Bay Battery Swapping Grid */
+.battery-swap-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 6px;
+  background: rgba(5, 8, 16, 0.6);
+  padding: 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.battery-bay-card {
+  background: rgba(15, 23, 42, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 4px;
+  padding: 6px 4px;
+  text-align: center;
+  font-family: var(--mono);
+  font-size: 10px;
+}
+.battery-bay-card.ready {
+  border-color: rgba(16, 185, 129, 0.4);
+  background: rgba(16, 185, 129, 0.12);
+  color: #6ee7b7;
+}
+.battery-bay-card.charging {
+  border-color: rgba(245, 158, 11, 0.4);
+  background: rgba(245, 158, 11, 0.12);
+  color: #fde68a;
+}
+.battery-bay-card.depleted {
+  border-color: rgba(239, 68, 68, 0.5);
+  background: rgba(239, 68, 68, 0.2);
+  color: #fca5a5;
+  animation: bayPulse 1s infinite alternate;
+}
+@keyframes bayPulse {
+  from { border-color: rgba(239, 68, 68, 0.3); }
+  to { border-color: rgba(239, 68, 68, 0.9); box-shadow: 0 0 8px rgba(239, 68, 68, 0.5); }
+}
+
+/* ---------------------------------------------------- NIGHT OPERATIONS THEME */
+body.night-ops-active #topbar {
+  background: rgba(3, 7, 18, 0.92);
+  border-bottom: 1px solid rgba(99, 102, 241, 0.4);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.6);
+}
+
+body.night-ops-active #left-panel,
+body.night-ops-active #right-panel,
+body.night-ops-active #bottom-bar {
+  background: rgba(3, 7, 18, 0.88);
+  border-color: rgba(99, 102, 241, 0.35);
+}
+
+body.night-ops-active #compass-container {
+  box-shadow: 0 0 25px rgba(99, 102, 241, 0.35);
+  border-color: rgba(99, 102, 241, 0.5);
+}
+
+/* ---------------------------------------------------- BQP AUTOMATED FLIGHT CLEARANCE WORKFLOW */
+.clearance-wizard-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+  background: rgba(15, 23, 42, 0.7);
+  padding: 10px 16px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.wizard-step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  opacity: 0.45;
+  transition: all 0.3s ease;
+}
+.wizard-step.active {
+  opacity: 1;
+}
+.wizard-step.done {
+  opacity: 0.9;
+}
+.wizard-step .step-num {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text);
+  display: grid;
+  place-items: center;
+  font-family: var(--mono);
+  font-weight: 700;
+  font-size: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  transition: all 0.3s ease;
+}
+.wizard-step.active .step-num {
+  background: #f59e0b;
+  color: #000;
+  border-color: #f59e0b;
+  box-shadow: 0 0 10px rgba(245, 158, 11, 0.5);
+}
+.wizard-step.done .step-num {
+  background: #10b981;
+  color: #000;
+  border-color: #10b981;
+}
+.wizard-step .step-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.wizard-step.active .step-label {
+  color: #fef08a;
+}
+.wizard-step.done .step-label {
+  color: #6ee7b7;
+}
+.wizard-line {
+  flex: 1;
+  height: 2px;
+  background: rgba(255, 255, 255, 0.1);
+  margin: 0 10px;
+  transition: background 0.3s ease;
+}
+.wizard-line.active {
+  background: linear-gradient(90deg, #10b981, #f59e0b);
+}
+
+/* Inspection Cards */
+.clearance-check-card {
+  background: rgba(15, 23, 42, 0.7);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 6px;
+  padding: 10px 12px;
+}
+.clearance-check-card.pass {
+  border-color: rgba(16, 185, 129, 0.4);
+  background: rgba(16, 185, 129, 0.08);
+}
+.clearance-check-card.warn {
+  border-color: rgba(245, 158, 11, 0.4);
+  background: rgba(245, 158, 11, 0.08);
+}
+.clearance-check-card.critical {
+  border-color: rgba(239, 68, 68, 0.5);
+  background: rgba(239, 68, 68, 0.12);
+}
+.clearance-check-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.clearance-check-body {
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+/* BQP Holographic Red Military Seal */
+.bqp-seal-wrapper {
+  position: relative;
+  width: 120px;
+  height: 120px;
+  display: grid;
+  place-items: center;
+}
+.bqp-seal {
+  position: relative;
+  width: 110px;
+  height: 110px;
+  border-radius: 50%;
+  border: 3.5px dashed #ff3b30;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle, rgba(239, 68, 68, 0.15) 0%, rgba(239, 68, 68, 0.05) 70%, transparent 100%);
+  box-shadow: 0 0 18px rgba(255, 59, 48, 0.4), inset 0 0 12px rgba(255, 59, 48, 0.2);
+  transform: rotate(-12deg);
+  animation: sealStamp 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+}
+@keyframes sealStamp {
+  0% { transform: scale(2.4) rotate(15deg); opacity: 0; }
+  100% { transform: scale(1) rotate(-12deg); opacity: 1; }
+}
+.bqp-seal-outer-circle {
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  border: 1.5px solid #ff3b30;
+  pointer-events: none;
+}
+.bqp-seal-inner-circle {
+  position: absolute;
+  inset: 14px;
+  border-radius: 50%;
+  border: 1px dashed rgba(255, 59, 48, 0.7);
+  pointer-events: none;
+}
+.bqp-seal-text-top {
+  position: absolute;
+  top: 7px;
+  font-size: 7.5px;
+  font-weight: 800;
+  color: #ff3b30;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  text-shadow: 0 0 4px rgba(255, 59, 48, 0.6);
+}
+.bqp-seal-star {
+  font-size: 20px;
+  color: #fbbf24;
+  line-height: 1;
+  text-shadow: 0 0 8px #f59e0b;
+  margin-top: 4px;
+}
+.bqp-seal-badge {
+  font-size: 8.5px;
+  font-weight: 800;
+  color: #ffffff;
+  background: #ff3b30;
+  padding: 1px 6px;
+  border-radius: 3px;
+  letter-spacing: 0.5px;
+  margin-top: 2px;
+  box-shadow: 0 0 6px rgba(255, 59, 48, 0.8);
+}
+.bqp-seal-code {
+  font-size: 8px;
+  font-family: var(--mono);
+  color: #fca5a5;
+  font-weight: 700;
+  margin-top: 2px;
+}
+
+/* ---------------------------------------------------- FLIGHTRADAR24-STYLE UPGRADES (PROPOSALS 1-5) */
+
+/* 1. Universal Search Bar */
+.universal-search-wrap {
+  position: relative;
+  margin-left: 14px;
+  width: 270px;
+}
+.search-input-box {
+  display: flex;
+  align-items: center;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(0, 240, 255, 0.3);
+  border-radius: 6px;
+  padding: 3px 8px;
+  gap: 6px;
+  transition: all 0.2s ease;
+}
+.search-input-box:focus-within {
+  border-color: var(--drone-cyan);
+  box-shadow: 0 0 10px rgba(0, 240, 255, 0.35);
+  background: rgba(15, 23, 42, 0.95);
+}
+.search-input-box input {
+  background: transparent;
+  border: none;
+  color: var(--text);
+  font-size: 11.5px;
+  font-family: var(--font);
+  width: 100%;
+  outline: none;
+}
+.search-input-box input::placeholder {
+  color: var(--muted);
+  font-size: 11px;
+}
+.search-clear-btn {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 11px;
+  padding: 0 2px;
+}
+.search-clear-btn:hover {
+  color: #ef4444;
+}
+.search-dropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  width: 320px;
+  max-height: 380px;
+  overflow-y: auto;
+  background: rgba(10, 15, 30, 0.96);
+  border: 1px solid rgba(0, 240, 255, 0.35);
+  border-radius: 8px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.8);
+  backdrop-filter: blur(10px);
+  z-index: 200;
+  padding: 4px;
+}
+.search-result-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: background 0.15s ease;
+  font-size: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+}
+.search-result-item:hover {
+  background: rgba(0, 240, 255, 0.15);
+}
+.search-item-primary {
+  font-weight: 600;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.search-item-sub {
+  font-size: 10.5px;
+  color: var(--muted);
+  margin-top: 1px;
+}
+
+/* 2. Flightradar24-Style Dual-End Progress Bar */
+.fr24-flight-progress-card {
+  background: rgba(15, 23, 42, 0.7);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+}
+.fr24-route-ends {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 8px;
+}
+.fr24-end-point {
+  display: flex;
+  flex-direction: column;
+}
+.fr24-end-point.right {
+  align-items: flex-end;
+  text-align: right;
+}
+.fr24-end-point .end-code {
+  font-family: var(--mono);
+  font-weight: 800;
+  font-size: 15px;
+  color: var(--drone-cyan);
+  letter-spacing: 0.5px;
+}
+.fr24-end-point.right .end-code {
+  color: var(--fids-yellow);
+}
+.fr24-end-point .end-name {
+  font-size: 10.5px;
+  color: var(--text);
+  max-width: 110px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fr24-end-point .end-time {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+.fr24-mid-stats {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-family: var(--mono);
+  color: var(--muted);
+}
+.fr24-progress-track {
+  position: relative;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 3px;
+  overflow: visible;
+  margin-top: 4px;
+}
+.fr24-progress-fill {
+  height: 100%;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #00f0ff, #10b981);
+  transition: width 0.3s ease;
+}
+.fr24-plane-marker {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%) rotate(90deg);
+  font-size: 12px;
+  color: #ffffff;
+  text-shadow: 0 0 6px rgba(0, 240, 255, 0.9);
+  transition: left 0.3s ease;
+}
+
+/* 3. Aviation-Grade Telemetry Grid */
+.fr24-aviation-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  background: rgba(10, 15, 28, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 6px;
+  padding: 6px 8px;
+  margin-bottom: 10px;
+}
+.fr24-aviation-cell {
+  display: flex;
+  flex-direction: column;
+}
+.fr24-aviation-cell .cell-label {
+  font-size: 9px;
+  text-transform: uppercase;
+  color: var(--muted);
+  letter-spacing: 0.5px;
+}
+.fr24-aviation-cell .cell-val {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+/* 4. FR24-Style Action Toolbar */
+.fr24-actions-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.fr24-action-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 6px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: rgba(15, 23, 42, 0.8);
+  color: var(--text);
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+.fr24-action-btn:hover {
+  background: rgba(0, 240, 255, 0.15);
+  border-color: var(--drone-cyan);
+}
+.fr24-action-btn.active {
+  background: rgba(16, 185, 129, 0.2);
+  border-color: #10b981;
+  color: #6ee7b7;
+  box-shadow: 0 0 10px rgba(16, 185, 129, 0.35);
+}
+.fr24-action-btn.active-orange {
+  background: rgba(245, 158, 11, 0.2);
+  border-color: #f59e0b;
+  color: #fde68a;
+  box-shadow: 0 0 10px rgba(245, 158, 11, 0.35);
+}
+
+/* 5. Historical Playback Scrubber Bar */
+.playback-bar-container {
+  position: absolute;
+  bottom: 84px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 80;
+  width: 780px;
+  max-width: 94vw;
+}
+.playback-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: rgba(10, 15, 28, 0.92);
+  border: 1px solid rgba(168, 85, 247, 0.5);
+  border-radius: 8px;
+  padding: 8px 14px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.7), 0 0 18px rgba(168, 85, 247, 0.25);
+  backdrop-filter: blur(12px);
+}
+.playback-slider-wrap {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.playback-time-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.playback-time-badge {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #c084fc;
+}
+.playback-slider-wrap input[type="range"] {
+  width: 100%;
+  height: 6px;
+  accent-color: #a855f7;
+  cursor: pointer;
+}
+.playback-speed-group {
+  display: flex;
+  gap: 2px;
+}
+.playback-speed-group .btn {
+  padding: 2px 6px;
+  font-size: 10px;
+  font-family: var(--mono);
+}
+.playback-speed-group .btn.active {
+  background: rgba(168, 85, 247, 0.3);
+  border-color: #a855f7;
+  color: #e9d5ff;
+}
+
+/* ====================================================
+   5-STEP ORDER & MISSION DISPATCH WIZARD STYLES
+   ==================================================== */
+.click-to-drop-banner {
+  position: fixed;
+  top: 60px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(10, 15, 30, 0.94);
+  border: 1px solid var(--drone-cyan);
+  border-radius: 999px;
+  padding: 8px 20px;
+  box-shadow: 0 0 25px rgba(0, 240, 255, 0.45);
+  backdrop-filter: blur(12px);
+  z-index: 9999;
+  animation: banner-glow 2s infinite alternate;
+}
+.click-to-drop-banner .banner-content {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 12.5px;
+  color: #fff;
+}
+.click-to-drop-banner .pulse-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--drone-cyan);
+  box-shadow: 0 0 10px var(--drone-cyan);
+  animation: pulse-dot 1s infinite alternate;
+}
+@keyframes pulse-dot {
+  0% { transform: scale(0.8); opacity: 0.6; }
+  100% { transform: scale(1.3); opacity: 1; }
+}
+@keyframes banner-glow {
+  0% { box-shadow: 0 0 15px rgba(0, 240, 255, 0.3); }
+  100% { box-shadow: 0 0 28px rgba(0, 240, 255, 0.65); }
+}
+
+.drone-card-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 10px;
+}
+.drone-card {
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  padding: 12px;
+  cursor: pointer;
+  position: relative;
+  transition: all 0.2s ease;
+}
+.drone-card:hover {
+  border-color: rgba(0, 240, 255, 0.5);
+  background: rgba(15, 23, 42, 0.85);
+  transform: translateY(-2px);
+}
+.drone-card.selected {
+  border-color: var(--drone-cyan);
+  background: rgba(0, 240, 255, 0.08);
+  box-shadow: 0 0 16px rgba(0, 240, 255, 0.25);
+}
+.drone-card .recommended-tag {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  background: rgba(16, 185, 129, 0.25);
+  color: #34d399;
+  border: 1px solid #10b981;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  letter-spacing: 0.02em;
+}
+.drone-card-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+.drone-card-sub {
+  font-size: 11px;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+.drone-card-specs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 8px;
+  font-size: 10.5px;
+  font-family: var(--mono);
+  color: #cbd5e1;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  padding-top: 6px;
+}
+
+.tier-card-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 10px;
+  margin-top: 8px;
+}
+.tier-card {
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 6px;
+  padding: 10px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  text-align: center;
+}
+.tier-card:hover {
+  border-color: rgba(0, 240, 255, 0.4);
+}
+.tier-card.selected {
+  border-color: #f59e0b;
+  background: rgba(245, 158, 11, 0.1);
+  box-shadow: 0 0 12px rgba(245, 158, 11, 0.25);
+}
+.tier-card .tier-name {
+  font-size: 12px;
+  font-weight: 700;
+  color: #fef08a;
+  margin-bottom: 2px;
+}
+.tier-card .tier-alt {
+  font-size: 14px;
+  font-family: var(--mono);
+  font-weight: 800;
+  color: #fff;
+}
+.tier-card .tier-desc {
+  font-size: 10px;
+  color: var(--muted);
+  margin-top: 4px;
+}
+
+.avoidance-alert-box {
+  background: rgba(239, 68, 68, 0.12);
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  border-radius: 6px;
+  padding: 10px 12px;
+  color: #fca5a5;
+  font-size: 11.5px;
+  margin-top: 8px;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.avoidance-alert-box.safe {
+  background: rgba(16, 185, 129, 0.1);
+  border-color: rgba(16, 185, 129, 0.4);
+  color: #a7f3d0;
+}
+
+.btn-launch-glow {
+  background: linear-gradient(135deg, #10b981, #059669) !important;
+  border-color: #34d399 !important;
+  color: #fff !important;
+  font-weight: 800 !important;
+  font-size: 13px !important;
+  padding: 10px 24px !important;
+  box-shadow: 0 0 20px rgba(16, 185, 129, 0.5) !important;
+  animation: launch-pulse 1.8s infinite alternate !important;
+}
+@keyframes launch-pulse {
+  0% { transform: scale(1); box-shadow: 0 0 14px rgba(16, 185, 129, 0.4); }
+  100% { transform: scale(1.02); box-shadow: 0 0 26px rgba(16, 185, 129, 0.75); }
+}
+
+
+
+

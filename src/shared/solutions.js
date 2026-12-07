@@ -128,6 +128,34 @@ export const SOLUTIONS = [
       ['Đưa thẳng lên GeoServer / ArcGIS / hệ thống GIS nội bộ', 'enterprise'],
     ],
   },
+  {
+    id: 'drone',
+    code: 'D',
+    name: 'Drone UTM & Delivery Twin',
+    short: 'Quản lý không phận & giao hàng bằng drone',
+    href: 'demos/drone/index.html',
+    accent: '#e0457b',
+    tags: ['gis', 'iot', 'ai'],
+    shots: ['shots/drone-overview.jpg', 'shots/drone-zone.jpg', 'shots/drone-follow.jpg'],
+    highlights: ['Bản sao số 3D không phận Hà Nội, 60 drone thời gian thực', 'Phân tầng độ cao, vùng cấm bay, hành lang bay', 'Cấp phép bay, đặt đơn giao hàng, biên nhận PoD', 'AI tránh va chạm 4D, chế áp C-UAS, bay đêm, FLIR', 'Hộp đen vi phạm, đổi pin Vertiport, phát lại chuyến bay'],
+    problem:
+      'Drone giao hàng, y tế, cứu hộ bay ngày càng nhiều trên đô thị nhưng chưa có công cụ thống nhất để cấp phép, phân luồng, giám sát và xử lý vi phạm.',
+    outcome:
+      'Trung tâm điều hành không phận số: phân tầng độ cao, vùng cấm, cấp phép, phân luồng tránh va chạm, theo dõi từng chuyến bay và biên nhận giao hàng.',
+    audience: 'Đơn vị quản lý bay, logistics, y tế khẩn cấp, cứu hộ, khu công nghiệp, nhà đầu tư hạ tầng Vertiport',
+    proof: 'Bản PoC CesiumJS đã xây dựng: Hanoi Drone UTM & Delivery 3D Digital Twin.',
+    features: [
+      ['Bản đồ 3D không phận, phân tầng độ cao, vùng cấm và hành lang bay', 'demo'],
+      ['Đội bay mô phỏng thời gian thực: telemetry, pin, datalink 5G, radar vật cản', 'demo'],
+      ['Cấp phép bay, đặt đơn giao hàng nhiều bước, biên nhận PoD có QR', 'demo'],
+      ['AI phân luồng tránh va chạm 4D, kịch bản xâm phạm và chế áp C-UAS', 'demo'],
+      ['Bay đêm, ảnh nhiệt FLIR, thời tiết, phát lại chuyến bay, hộp đen vi phạm', 'demo'],
+      ['Kết nối drone thật (MAVLink / DJI / Remote ID), ADS-B, radar', 'poc'],
+      ['Tích hợp hệ thống cấp phép, quy trình phê duyệt của đơn vị quản lý', 'poc'],
+      ['Tối ưu đội bay, lịch sạc pin, kết nối OMS / logistics', 'enterprise'],
+      ['Triển khai on-premise, phân quyền nhiều cơ quan, chuẩn U-space / UTM', 'enterprise'],
+    ],
+  },
 ];
 
 // Solutions in the pipeline: shown on the home page so the catalogue can grow.

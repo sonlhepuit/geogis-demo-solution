@@ -1,0 +1,1651 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Drone UTM & Delivery Twin · GeoGIS Solution Lab</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cesium@1.122.0/Build/Cesium/Widgets/widgets.css">
+  <link rel="stylesheet" href="css/app.css">
+  <link rel="stylesheet" href="css/drone.css">
+  <script>window.CESIUM_BASE_URL = "https://cdn.jsdelivr.net/npm/cesium@1.122.0/Build/Cesium/";</script>
+  <script src="https://cdn.jsdelivr.net/npm/cesium@1.122.0/Build/Cesium/Cesium.js"></script>
+</head>
+<body>
+
+  <!-- Topbar -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">3D</div>
+      <div>BHSoft <small>3D GIS Lab</small></div>
+    </div>
+    <div class="brand-sep"></div>
+    <div class="title">
+      <b>Hanoi Drone UTM & Defense Airspace Operations Center</b>
+      <span class="badge ok" id="topbar-conflict-status" style="margin-left: 8px; font-size: 10px;">
+        ● SEPARATION CLEAR
+      </span>
+      <span class="badge danger" id="topbar-cuas-status" style="margin-left: 4px; font-size: 10px;">
+        ⚡ C-UAS DEFENSE: ACTIVE
+      </span>
+    </div>
+
+    <!-- Universal Search Bar (Flightradar24 Style) -->
+    <div class="universal-search-wrap" id="universal-search-wrap">
+      <div class="search-input-box">
+        <span class="search-icon">🔍</span>
+        <input type="text" id="universal-search-input" placeholder="Tìm UAV, Hub, Pod, Giấy phép... (Ctrl+K)" autocomplete="off">
+        <span class="search-clear-btn hidden" id="search-clear-btn">✕</span>
+      </div>
+      <div class="search-dropdown hidden" id="search-dropdown"></div>
+    </div>
+
+    <div class="spacer"></div>
+    <div style="font-family: var(--mono); font-size: 11.5px; color: var(--muted); margin-right: 12px;" id="wind-status">
+      🍃 Gió: 14.2 km/h NE (40°)
+    </div>
+    <div style="font-family: var(--mono); font-size: 12px; color: var(--muted); margin-right: 14px;" id="live-clock">
+      Hà Nội: --:--:--
+    </div>
+    <div class="btn small" id="fps-counter" style="font-family: var(--mono); min-width: 65px; text-align: center;">
+      -- FPS
+    </div>
+    <button class="btn small" id="btn-toggle-playback" title="Tua lại lịch sử không phận (Playback Time-Machine)" style="margin-left: 6px; background: rgba(168, 85, 247, 0.18); border-color: #a855f7; color: #e9d5ff; font-weight: 600;">
+      ⏪ Playback
+    </button>
+    <button class="btn small" id="btn-toggle-night-mode" title="Chuyển chế độ bay đêm & đèn rọi bãi đáp" style="margin-left: 6px; background: rgba(99, 102, 241, 0.15); border-color: #6366f1; color: #c7d2fe;">
+      🌙 Bay Đêm
+    </button>
+    <button class="btn small" id="btn-toggle-audio" title="Bật/Tắt âm thanh mô phỏng cánh quạt & cảnh báo GPWS" style="margin-left: 4px; background: rgba(56, 189, 248, 0.15); border-color: #38bdf8; color: #bae6fd;">
+      🔇 Âm Thanh: TẮT
+    </button>
+    <button class="btn small" id="btn-toggle-flir" title="Chuyển chế độ camera ảnh nhiệt FLIR" style="margin-left: 4px; background: rgba(245, 158, 11, 0.15); border-color: #f59e0b; color: #fde68a;">
+      🔥 Ảnh Nhiệt FLIR
+    </button>
+    <button class="btn small" id="btn-open-battery-swap" title="Trạm đổi pin robot tự động 90s" style="margin-left: 4px; background: rgba(16, 185, 129, 0.15); border-color: #10b981; color: #6ee7b7;">
+      🔋 Đổi Pin 90s
+    </button>
+    <button class="btn small" id="btn-open-violations" title="Hộp đen giám sát & Phạt nguội UTM" style="margin-left: 4px; background: rgba(239, 68, 68, 0.15); border-color: #ef4444; color: #fca5a5;">
+      📋 Phạt Nguội UTM
+    </button>
+    <button class="btn small" id="btn-open-pod-receipts" title="Kho biên nhận điện tử Proof-of-Delivery" style="margin-left: 4px; background: rgba(0, 240, 255, 0.15); border-color: var(--drone-cyan); color: #e0f2fe;">
+      📜 Biên Nhận PoD
+    </button>
+    <button class="btn small" id="btn-open-licenses" style="margin-left: 4px;">
+      📜 Giấy Phép BQP
+    </button>
+    <button class="btn small primary" id="btn-open-order-wizard" title="Tạo Đơn Giao Hàng & Điều Phối Bay 5 Bước" style="margin-left: 6px; background: linear-gradient(135deg, #0284c7, #0369a1); border-color: #38bdf8; color: #fff; font-weight: 700; box-shadow: 0 0 12px rgba(14, 165, 233, 0.4);">
+      📦 Tạo Đơn Giao Hàng
+    </button>
+    <button class="btn small" id="btn-open-clearance" title="Thẩm định AI 4D & Cấp Giấy Phép Bay Quân Sự BQP" style="margin-left: 4px; background: rgba(245, 158, 11, 0.2); border-color: #f59e0b; color: #fef08a; font-weight: 700; box-shadow: 0 0 10px rgba(245, 158, 11, 0.35);">
+      📝 Cấp Phép Bay BQP
+    </button>
+    <button class="btn primary small" id="btn-open-dispatch" style="margin-left: 4px;">
+      ⚡ Dispatch
+    </button>
+  </header>
+
+  <!-- 3D Map Viewport -->
+  <div id="map" style="position: absolute; inset: var(--topbar-h) 0 0 0; width: 100%; height: calc(100% - var(--topbar-h));"></div>
+
+  <!-- Click-to-Drop 3D Pinpoint Banner -->
+  <div id="click-to-drop-banner" class="click-to-drop-banner hidden">
+    <div class="banner-content">
+      <span class="pulse-dot"></span>
+      <span><b>📍 CHẾ ĐỘ CHẤM ĐIỂM GIAO TRÊN BẢN ĐỒ 3D:</b> Hãy nhấp chuột vào bất kỳ tòa nhà hoặc vị trí nào trên không phận Hà Nội!</span>
+      <button class="btn small danger" id="btn-cancel-click-to-drop" style="padding: 2px 10px; font-weight: 700; margin-left: 8px;">✕ Hủy</button>
+    </div>
+  </div>
+
+  <!-- Emergency SAR Banner -->
+  <div id="sar-emergency-banner" class="sar-emergency-banner hidden">
+    🚨 BÁO ĐỘNG CỨU HỘ KHẨN CẤP (SAR): ĐANG ĐIỀU ĐỘNG PHI ĐỘI 4 UAV CỨU NẠN · KHÔNG PHẬN THƯƠNG MẠI CHUYỂN SANG NHƯỜNG ĐƯỜNG!
+  </div>
+
+  <!-- Cockpit FPV HUD Overlay Canvas -->
+  <div id="cockpit-hud-container" class="cockpit-hud-container hidden">
+    <canvas id="cockpit-hud-canvas" width="1000" height="700"></canvas>
+    <div id="cockpit-building-proximity-banner" class="cockpit-proximity-banner hidden">
+      ⚠️ CẢNH BÁO TIẾP CẬN TÒA NHÀ: CÁCH LANDMARK 72 26M!
+    </div>
+  </div>
+
+  <!-- Historical Playback Scrubber Bar (Flightradar24 Style) -->
+  <div id="playback-bar-container" class="playback-bar-container hidden">
+    <div class="playback-bar">
+      <button class="btn small" id="btn-playback-toggle-play">▶ Phát</button>
+      <button class="btn small" id="btn-playback-step-back" title="Lùi 30 giây">⏪ -30s</button>
+      <div class="playback-slider-wrap">
+        <div class="playback-time-row">
+          <span class="playback-time-badge" id="playback-clock-text">LÙI -00:00 (HIỆN TẠI)</span>
+          <span style="font-size: 11px; font-family: var(--mono); color: var(--muted);" id="playback-actual-time">10:35:12</span>
+        </div>
+        <input type="range" id="playback-time-slider" min="0" max="600" value="0" step="1">
+      </div>
+      <button class="btn small" id="btn-playback-step-fwd" title="Tiến 30 giây">+30s ⏩</button>
+      <div class="playback-speed-group">
+        <button class="btn small active" data-pb-speed="1">1x</button>
+        <button class="btn small" data-pb-speed="2">2x</button>
+        <button class="btn small" data-pb-speed="5">5x</button>
+      </div>
+      <button class="btn small danger" id="btn-playback-live-btn" style="font-weight: 700; background: rgba(239, 68, 68, 0.25); border-color: #ef4444; color: #fca5a5;">
+        🔴 LIVE
+      </button>
+      <button class="btn small" id="btn-close-playback" style="padding: 2px 8px;">✕</button>
+    </div>
+  </div>
+
+  <!-- Left Control Panel -->
+  <aside class="panel left" style="top: calc(var(--topbar-h) + 12px);">
+    <section>
+      <h2>UTM & Quốc Phòng (60 UAVs)</h2>
+      <p style="font-size: 12px;">Phân tầng độ cao, Cục Tác Chiến BQP cấp phép & Chế áp C-UAS</p>
+      <div class="kpis">
+        <div class="kpi">
+          <div class="label">Đang bay / Đội</div>
+          <div class="value" id="kpi-active-drones">60 <small>/ 60</small></div>
+        </div>
+        <div class="kpi">
+          <div class="label">Đơn hoàn thành</div>
+          <div class="value" id="kpi-completed">142</div>
+        </div>
+        <div class="kpi">
+          <div class="label">Xung đột đã xử lý</div>
+          <div class="value" id="kpi-conflicts" style="color: var(--drone-cyan);">28</div>
+        </div>
+        <div class="kpi">
+          <div class="label">Chế áp C-UAS chặn</div>
+          <div class="value" id="kpi-intrusions" style="color: var(--drone-jammed);">9</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Airspace Stratification -->
+    <section>
+      <h3>Phân Tầng Bay 3D (Altitude Slicer)</h3>
+      <div class="tier-slicer" id="tier-controls">
+        <button class="btn small on" data-tier="all">🌐 Tất Cả Tầng</button>
+        <button class="btn small" data-tier="tier1">🟢 Tầng 1 (30–60m)</button>
+        <button class="btn small" data-tier="tier2">🔵 Tầng 2 (65–95m)</button>
+        <button class="btn small" data-tier="tier3">🟡 Tầng 3 (100–140m)</button>
+      </div>
+    </section>
+
+    <!-- Weather & Microclimate Scenarios -->
+    <section>
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+        <h3 style="margin: 0;">🌤️ Thời Tiết & Khí Tượng Đô Thị</h3>
+        <span class="badge enroute" id="weather-badge">QUANG ĐÃNG</span>
+      </div>
+      <div class="weather-selector-grid" id="weather-controls">
+        <button class="btn small on" data-weather="clear">☀️ Nắng Ráo</button>
+        <button class="btn small" data-weather="rainstorm">🌧️ Mưa Dông Cấp 6</button>
+        <button class="btn small" data-weather="fog">🌫️ Sương Mù</button>
+        <button class="btn small" data-weather="windshear">🌪️ Gió Đứt (Microburst)</button>
+      </div>
+      <div class="weather-info-box" id="weather-info-box">
+        <div id="weather-desc" style="font-size: 11.5px; color: var(--muted); margin-bottom: 6px; line-height: 1.4;">
+          Thời tiết lý tưởng. Cả 3 tầng bay (30–140m) hoạt động tối đa định mức an toàn.
+        </div>
+        <div class="weather-metrics-row">
+          <span>Gió: <b id="weather-wind">3.2 m/s</b></span>
+          <span>Gió giật: <b id="weather-gust">5.5 m/s</b></span>
+          <span>Tầm nhìn: <b id="weather-vis">>10 km</b></span>
+        </div>
+        <div id="weather-alert-banner" class="weather-alert-banner hidden">
+          ⚠️ CẢNH BÁO DÔNG GIẬT: TẠM ĐÓNG TẦNG 3
+        </div>
+      </div>
+    </section>
+
+    <!-- Interactive Simulation Scenarios -->
+    <section>
+      <h3>Kịch Bản Giả Lập Nghiệp Vụ</h3>
+      <div style="display: grid; gap: 6px;">
+        <button class="btn small" id="btn-sim-flight-clearance" style="font-size: 11px; justify-content: flex-start; text-align: left; background: rgba(245, 158, 11, 0.2); border-color: #f59e0b; color: #fef08a; font-weight: 700;">
+          📝 Cấp Phép Bay BQP (Thẩm Định AI 4D & Cấp Mã QR)
+        </button>
+        <button class="btn small danger" id="btn-sim-rogue" style="font-size: 11px; justify-content: flex-start; text-align: left; background: rgba(255, 0, 85, 0.2); border-color: #ff0055;">
+          🚨 Giả lập Xâm Phạm Ba Đình & Bị Chế Áp C-UAS
+        </button>
+        <button class="btn small danger" id="btn-sim-swarm-intrusion" style="font-size: 11px; justify-content: flex-start; text-align: left; background: rgba(239, 68, 68, 0.25); border-color: #ef4444; color: #fca5a5;">
+          🚨 Giả lập Bầy Drone Lạ Xâm Phạm Đa Hướng (4 Mục Tiêu)
+        </button>
+        <button class="btn small primary" id="btn-sim-sar-emergency" style="font-size: 11px; justify-content: flex-start; text-align: left; background: rgba(59, 130, 246, 0.2); border-color: #3b82f6; color: #93c5fd;">
+          🚑 Kích Hoạt Phi Đội Cứu Hộ SAR & FLIR Nhiệt
+        </button>
+        <button class="btn small" id="btn-reset-sar" style="font-size: 11px; justify-content: flex-start; text-align: left; display: none;">
+          🔄 Khôi Phục Không Phận Bình Thường
+        </button>
+        <button class="btn small" id="btn-sim-medical-bypass" style="font-size: 11px; justify-content: flex-start; text-align: left; background: rgba(16, 185, 129, 0.15); border-color: #10b981; color: #6ee7b7;">
+          🛡️ Giả lập Drone Y Tế Có Phép Bay Xuyên NFZ
+        </button>
+        <button class="btn small orange" id="btn-sim-conflict" style="font-size: 11px; justify-content: flex-start; text-align: left;">
+          ⚠️ Giả lập Xung Đột Bay Tự Động Tránh (CD&R)
+        </button>
+      </div>
+    </section>
+
+    <!-- Camera Presets -->
+    <section>
+      <h3>Camera Presets</h3>
+      <div class="camera-grid">
+        <button class="btn small active" data-cam="overview">🌐 Toàn cảnh Skyway</button>
+        <button class="btn small" data-cam="hub-cg">🏢 Hub Cầu Giấy</button>
+        <button class="btn small" data-cam="jam-badinh">📡 Trạm Chế Áp Ba Đình</button>
+        <button class="btn small" data-cam="hub-hn">🚉 Hub Ga Hà Nội</button>
+        <button class="btn small" data-cam="nfz-badinh">⛔ Vùng Cấm Ba Đình</button>
+        <button class="btn small" data-cam="keangnam">🏙️ Keangnam Drop</button>
+      </div>
+    </section>
+
+    <!-- Layer Toggles -->
+    <section>
+      <h3>Lớp Không Gian & An Toàn</h3>
+      <div style="display: grid; gap: 4px;">
+        <label class="check">
+          <input type="checkbox" id="layer-5g-cells" checked>
+          <span>📶 Trạm BTS 5G BVLOS & Vùng Phủ Datalink C2</span>
+        </label>
+        <label class="check">
+          <input type="checkbox" id="layer-drone-spotlight" checked>
+          <span>💡 Đèn Pha Rọi Bãi Đáp (Night Searchlight)</span>
+        </label>
+        <label class="check">
+          <input type="checkbox" id="layer-noise-heatmap" checked>
+          <span>🔊 Bản Đồ Nhiệt Tiếng Ồn Đô Thị (Noise Heatmap)</span>
+        </label>
+        <label class="check">
+          <input type="checkbox" id="layer-ai-deconfliction" checked>
+          <span>🤖 Lộ Trình Phân Luồng AI 4D (Deconfliction Path)</span>
+        </label>
+        <label class="check">
+          <input type="checkbox" id="layer-military-ceiling" checked>
+          <span>Lưới trần Quốc Phòng 150m (Ceiling Mesh)</span>
+        </label>
+        <label class="check">
+          <input type="checkbox" id="layer-cuas-stations" checked>
+          <span>Trạm tác chiến điện tử C-UAS (Nội Vùng Cấm)</span>
+        </label>
+        <label class="check">
+          <input type="checkbox" id="layer-sensors" checked>
+          <span>📡 Cột Sensor Vi Khí Hậu & LiDAR Quét</span>
+        </label>
+        <label class="check">
+          <input type="checkbox" id="layer-projected-route" checked>
+          <span>🛣️ Đường Bay Dự Kiến 3D (Selected UAV)</span>
+        </label>
+        <label class="check">
+          <input type="checkbox" id="layer-urban-sectors" checked>
+          <span>🌐 Phân Khu Quản Lưu Đô Thị (Urban Sectors / Sub-FIR)</span>
+        </label>
+        <label class="check">
+          <input type="checkbox" id="layer-zones" checked>
+          <span>Vùng Cấm / Hạn Chế Radar PPI (NFZ/PFZ)</span>
+        </label>
+        <label class="check">
+          <input type="checkbox" id="layer-corridors" checked>
+          <span>Hành lang bay ống 3D (Skyways)</span>
+        </label>
+        <label class="check">
+          <input type="checkbox" id="layer-drop-poles" checked>
+          <span>Cột rọi cao độ & Bóng đất</span>
+        </label>
+        <label class="check">
+          <input type="checkbox" id="layer-buildings" checked>
+          <span>4,242 Tòa nhà 3D Hà Nội</span>
+        </label>
+      </div>
+    </section>
+  </aside>
+
+  <!-- Right Inspector Panel (Tích hợp Drone View & Hub FIDS Airport View) -->
+  <aside class="panel right" style="top: calc(var(--topbar-h) + 12px);">
+    <!-- Mode Tabs -->
+    <div class="ins-mode-tabs">
+      <button id="tab-drone-view" class="active">🛩️ Giám Sát Drone</button>
+      <button id="tab-hub-view">🏢 Hub & Điều Hành Vertiport (FIDS)</button>
+    </div>
+
+    <!-- VIEW 1: DRONE TELEMETRY & LICENSE -->
+    <div id="view-drone-content">
+      <section style="padding-top: 0;">
+        <div id="ins-jammed-box" class="jamming-banner hidden">
+          <span>🚨 BỊ CHẾ ÁP ĐIỆN TỬ (C-UAS JAMMED)</span>
+          <b>MẤT LÁI GPS</b>
+        </div>
+        <div id="ins-conflict-box" class="conflict-banner hidden">
+          <span>⚠️ CẢNH BÁO XUNG ĐỘT (CD&R)</span>
+          <b id="ins-conflict-dist">94m</b>
+        </div>
+        <div id="ins-bypass-box" class="conflict-banner hidden" style="background: rgba(16, 185, 129, 0.2); border-color: #10b981; color: #6ee7b7;">
+          <span>🛡️ BAY XUYÊN VÙNG CẤM HỢP LỆ</span>
+          <b id="ins-bypass-code">LIC-BQP-MED</b>
+        </div>
+
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+          <h2 id="ins-title" style="margin: 0; font-size: 15px;">DR-01 · VN-DR01</h2>
+          <span class="badge enroute" id="ins-badge">EN ROUTE</span>
+        </div>
+        <div style="display: flex; gap: 6px; align-items: center; margin-bottom: 8px;">
+          <span class="badge vtol" id="ins-category-badge">VTOL Hybrid</span>
+          <span style="font-size: 11.5px; color: var(--muted);" id="ins-model">AeroDrop Falcon V3</span>
+          <span class="badge" id="ins-reg-badge" style="background: rgba(255, 255, 255, 0.08); font-family: var(--mono); font-size: 10px; margin-left: auto;">VN-D201</span>
+        </div>
+
+        <!-- Flightradar24 Style Quick Action Toolbar -->
+        <div class="fr24-actions-row">
+          <button class="fr24-action-btn" id="btn-lock-follow" title="Khóa góc camera bám sát đuôi drone">
+            🎯 Khóa Bám Sát (Follow)
+          </button>
+          <button class="fr24-action-btn" id="btn-hide-others" title="Ẩn toàn bộ drone khác để tập trung">
+            👁️ Ẩn Tàu Bay Khác
+          </button>
+        </div>
+
+        <!-- Flightradar24-Style Dual-End Progress Bar -->
+        <div class="fr24-flight-progress-card">
+          <div class="fr24-route-ends">
+            <div class="fr24-end-point">
+              <span class="end-code" id="fr24-dep-code">CG-SKY</span>
+              <span class="end-name" id="fr24-dep-name">Hub 02 Cầu Giấy</span>
+              <span class="end-time" id="fr24-dep-time">10:35</span>
+            </div>
+            <div class="fr24-mid-stats">
+              <span id="fr24-stat-flown">1.4 km (45%)</span>
+              <span id="fr24-stat-rem" style="color: var(--fids-yellow); font-weight: 600;">Còn 1.8 km (02'15")</span>
+            </div>
+            <div class="fr24-end-point right">
+              <span class="end-code" id="fr24-arr-code">DP-04</span>
+              <span class="end-name" id="fr24-arr-name">Viện Huyết Học TW</span>
+              <span class="end-time" id="fr24-arr-time">10:48</span>
+            </div>
+          </div>
+          <div class="fr24-progress-track">
+            <div class="fr24-progress-fill" id="fr24-progress-fill" style="width: 45%;"></div>
+            <div class="fr24-plane-marker" id="fr24-plane-marker" style="left: 45%;">✈</div>
+          </div>
+        </div>
+
+        <!-- Flightradar24 Aviation Telemetry Grid -->
+        <div class="fr24-aviation-grid">
+          <div class="fr24-aviation-cell">
+            <span class="cell-label">Squawk</span>
+            <span class="cell-val" id="fr24-squawk" style="color: var(--fids-yellow);">7014</span>
+          </div>
+          <div class="fr24-aviation-cell">
+            <span class="cell-label">ICAO Hex</span>
+            <span class="cell-val" id="fr24-icao-hex" style="color: var(--drone-cyan);">888A01</span>
+          </div>
+          <div class="fr24-aviation-cell">
+            <span class="cell-label">V-Speed</span>
+            <span class="cell-val" id="fr24-vspeed">+0.0 m/s</span>
+          </div>
+          <div class="fr24-aviation-cell">
+            <span class="cell-label">Track HDG</span>
+            <span class="cell-val" id="fr24-track">124° SE</span>
+          </div>
+          <div class="fr24-aviation-cell">
+            <span class="cell-label">Đơn Vị Bay</span>
+            <span class="cell-val" id="fr24-operator" style="font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Viettel Post</span>
+          </div>
+          <div class="fr24-aviation-cell">
+            <span class="cell-label">Phân Khu UTM</span>
+            <span class="cell-val" id="fr24-sector" style="color: #38bdf8;">SEC-Alpha</span>
+          </div>
+          <div class="fr24-aviation-cell">
+            <span class="cell-label">Datalink C2</span>
+            <span class="cell-val" id="fr24-c2-type">5G SA L2</span>
+          </div>
+          <div class="fr24-aviation-cell">
+            <span class="cell-label">Gió Tầng Bay</span>
+            <span class="cell-val" id="fr24-wind">3.8 m/s NE</span>
+          </div>
+        </div>
+
+        <!-- Official Military / BQP License Certificate Card -->
+        <div class="license-cert-box">
+          <div class="license-cert-header">
+            <span>BỘ QUỐC PHÒNG · CỤC TÁC CHIẾN</span>
+          </div>
+          <div class="license-cert-code" id="ins-cert-code">GP-BQP/TC-001</div>
+          <div class="license-cert-auth" id="ins-cert-auth">Giấy phép An Ninh Quốc Phòng & Công Vụ</div>
+          <div class="license-cert-hash">
+            <span id="ins-cert-exempt">MIỄN TRỪ: NFZ-01, NFZ-02, NFZ-03</span>
+            <span id="ins-cert-hash" style="color: var(--fids-yellow);">BQP-DEF-SEC-88219</span>
+          </div>
+        </div>
+
+        <!-- Telemetry Gauges -->
+        <div class="telemetry-row">
+          <div class="gauge-card">
+            <div class="title">Tốc độ tức thời</div>
+            <div class="metric" id="ins-speed">82.0 <small>km/h</small></div>
+          </div>
+          <div class="gauge-card">
+            <div class="title">Cao độ bay (AGL)</div>
+            <div class="metric" id="ins-altitude">120 <small>m</small></div>
+          </div>
+        </div>
+
+        <!-- Battery & Electrical Metrics -->
+        <div style="margin-bottom: 10px;">
+          <div style="display: flex; justify-content: space-between; font-size: 12px;">
+            <span>Pin Li-ion Smart Battery</span>
+            <b id="ins-battery" style="font-family: var(--mono); color: var(--accent);">88%</b>
+          </div>
+          <div class="battery-bar-wrap">
+            <div class="battery-bar-fill" id="ins-battery-bar"></div>
+          </div>
+          <div style="display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); font-family: var(--mono); margin-top: 4px;">
+            <span id="ins-elec-v">24.2V</span>
+            <span id="ins-elec-a">28.4A</span>
+            <span id="ins-elec-kwh">0.18 kWh/km</span>
+          </div>
+        </div>
+
+        <!-- Urban Acoustic & Whisper Mode Row -->
+        <div style="background: rgba(15, 23, 42, 0.55); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; padding: 6px 10px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center;">
+          <div>
+            <div style="font-size: 10px; color: var(--muted); text-transform: uppercase;">Độ Ồn Cánh Quạt (dBA)</div>
+            <div style="display: flex; align-items: baseline; gap: 4px;">
+              <b id="ins-noise-dba" style="font-family: var(--mono); font-size: 15px; color: #38bdf8;">58.4</b>
+              <small style="font-size: 10px; color: var(--muted);">dBA</small>
+              <span id="ins-noise-label" class="badge ok" style="font-size: 9px; padding: 1px 5px;">Êm Ái</span>
+            </div>
+          </div>
+          <button class="btn small" id="btn-toggle-whisper" style="font-size: 11px; padding: 4px 8px; border-color: #38bdf8; color: #bae6fd;">
+            🔇 Whisper Mode (-14dB)
+          </button>
+        </div>
+
+        <!-- 5G BVLOS C2 Datalink & Telemetry Row -->
+        <div style="background: rgba(15, 23, 42, 0.55); border: 1px solid rgba(0, 240, 255, 0.2); border-radius: 6px; padding: 6px 10px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center;">
+          <div>
+            <div style="font-size: 10px; color: var(--muted); text-transform: uppercase;">Liên Lạc C2 Datalink (5G Standalone)</div>
+            <div style="display: flex; align-items: baseline; gap: 6px;">
+              <b id="ins-c2-signal" style="font-family: var(--mono); font-size: 14px; color: #10b981;">-68 dBm</b>
+              <small style="font-size: 10px; color: var(--muted);">RSRP</small>
+              <span id="ins-c2-ping" style="font-family: var(--mono); font-size: 11px; color: #38bdf8;">12ms</span>
+              <span id="ins-c2-status" class="badge ok" style="font-size: 8.5px; padding: 1px 4px;">URLLC 99.999%</span>
+            </div>
+          </div>
+          <div style="text-align: right; font-size: 10px; font-family: var(--mono); color: var(--muted);" id="ins-c2-tower">
+            BTS Viettel HN-CG04
+          </div>
+        </div>
+
+        <!-- Live Forward/Belly Obstacle Radar Canvas inside Drone Detail (Yêu cầu HUD Radar trong Detail) -->
+        <div class="drone-radar-card">
+          <div class="drone-radar-header">
+            <span>📡 RADAR QUÉT VẬT CẢN (OBSTACLE RADAR)</span>
+            <span class="radar-live-tag" id="detail-radar-status">● LIVE 360°</span>
+          </div>
+          <div style="display: flex; justify-content: center; padding: 4px 0; background: rgba(5, 8, 16, 0.85); border-radius: 6px; border: 1px solid rgba(0, 240, 255, 0.2);">
+            <canvas id="detail-radar-canvas" width="310" height="190"></canvas>
+          </div>
+          <div class="radar-legend-row">
+            <span><b style="color: var(--drone-cyan);">●</b> Drone</span>
+            <span><b style="color: #ffcc00;">▲</b> Sensor Vi Khí Hậu</span>
+            <span><b style="color: #ff3b30;">■</b> Vùng cấm</span>
+            <span><b style="color: #10b981;">✦</b> Bãi đáp</span>
+          </div>
+          <div id="detail-radar-readout" class="radar-readout-text">
+            Mục tiêu gần nhất: DR-06 · Cự ly: 182m · Góc: +14° · AN TOÀN
+          </div>
+        </div>
+
+        <!-- 3D Waypoints & Flight Itinerary Stepper -->
+        <div style="display: flex; justify-content: space-between; align-items: center; margin: 12px 0 4px;">
+          <h3 style="margin: 0;">Lộ Trình & Lịch Trình Bay Chi Tiết</h3>
+          <button class="btn tiny" id="btn-toggle-flight-route">👁️ Đường Bay 3D: BẬT</button>
+        </div>
+        <div class="flight-itinerary-box" id="flight-itinerary-container">
+          <div class="itinerary-progress-wrap">
+            <div class="itinerary-progress-bar" id="itinerary-progress-bar" style="width: 45%;"></div>
+          </div>
+          <div class="itinerary-progress-stats">
+            <span id="itinerary-flown">Đã bay: 1.4 km</span>
+            <span id="itinerary-percent" style="color: var(--accent); font-weight: 600;">45%</span>
+            <span id="itinerary-remaining">Còn: 1.8 km (2'15s)</span>
+          </div>
+          <div class="itinerary-stepper" id="itinerary-stepper">
+            <!-- Dynamic Waypoints inserted via JS -->
+          </div>
+        </div>
+
+        <!-- Flight Mission Breakdown -->
+        <h3>Thông Tin Nhiệm Vụ Chuyến Bay</h3>
+        <table class="kv" style="margin-bottom: 10px;">
+          <tbody>
+            <tr><td>Số hiệu chuyến</td><td id="ins-flight-no" style="font-family: var(--mono); font-weight: 600; color: var(--accent);">VN-DR01</td></tr>
+            <tr><td>Giờ cất cánh</td><td id="ins-dep-time" style="font-family: var(--mono);">10:35</td></tr>
+            <tr><td>Dự kiến đến (ETA)</td><td id="ins-eta-time" style="font-family: var(--mono); color: var(--fids-yellow);">10:48 (Còn 3')</td></tr>
+            <tr><td>Cổng/Bãi đáp</td><td id="ins-assigned-pad" style="font-family: var(--mono);">PAD-01</td></tr>
+            <tr><td>Nơi đi → Nơi đến</td><td id="ins-route" style="font-size: 11.5px;">Hub 01 Nhổn → ĐH Quốc Gia</td></tr>
+            <tr><td>Kiện hàng</td><td id="ins-parcel">🩺 Mẫu sinh phẩm y tế khẩn (1.2 kg)</td></tr>
+          </tbody>
+        </table>
+
+        <!-- Altitude Profile Chart -->
+        <h3>Trắc dọc cao độ & Trần Quốc Phòng 150m</h3>
+        <canvas id="altitude-chart" width="330" height="105"></canvas>
+
+        <!-- Can thiệp & Điều khiển Khẩn Cấp -->
+        <div style="margin-top: 10px;">
+          <div style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin-bottom: 6px; font-weight: 600;">
+            ⚡ Can Thiệp & Điều Khiển Khẩn Cấp
+          </div>
+          <div class="inspector-actions" style="grid-template-columns: 1fr 1fr; gap: 6px;">
+            <button class="btn small" id="btn-follow-drone">🎯 Follow Drone</button>
+            <button class="btn small" id="btn-cockpit-drone">🛩️ Cockpit FPV</button>
+            <button class="btn small" id="btn-trigger-winch" style="grid-column: span 2; background: rgba(0, 240, 255, 0.15); border-color: var(--drone-cyan); color: #e0f2fe;">
+              🪢 Thả Kiện Bằng Cáp Winch (Hover & Drop)
+            </button>
+            <button class="btn small danger" id="btn-emergency-hover">🛑 Dừng Khẩn (Hover)</button>
+            <button class="btn small danger" id="btn-emergency-land" style="background: rgba(239, 68, 68, 0.15); border-color: #ef4444; color: #fca5a5;">⚠️ Hạ Cánh Tại Chỗ</button>
+            <button class="btn small orange" id="btn-rth">🏠 Về Hub Gần Nhất</button>
+            <button class="btn small primary" id="btn-resume-flight">▶ Tiếp Tục Bay</button>
+          </div>
+          <div id="drone-action-toast" class="action-toast hidden"></div>
+        </div>
+      </section>
+    </div>
+
+    <!-- VIEW 2: HUB OPERATIONS & AIRPORT FIDS BOARD -->
+    <div id="view-hub-content" class="hidden">
+      <section style="padding-top: 0;">
+        <div class="field" style="margin-bottom: 8px;">
+          <span>Chọn Hub Kho Vận:</span>
+          <select class="input" id="select-active-hub">
+            <option value="HUB-01">Hub 01 · Nhổn Logistics Center (Bắc Từ Liêm)</option>
+            <option value="HUB-02" selected>Hub 02 · Cầu Giấy Central Skyport (Cầu Giấy)</option>
+            <option value="HUB-03">Hub 03 · Kim Mã Commercial Hub (Ba Đình)</option>
+            <option value="HUB-04">Hub 04 · Ga Hà Nội Express Port (Hoàn Kiếm)</option>
+          </select>
+        </div>
+
+        <h2 id="hub-name" style="margin: 4px 0 2px; font-size: 15px;">Hub 02 · Cầu Giấy Central Skyport</h2>
+        <div style="font-size: 11.5px; color: var(--muted); margin-bottom: 8px;" id="hub-address">
+          Tòa tháp Indochina Plaza, 241 Xuân Thủy, Cầu Giấy
+        </div>
+
+        <div class="kpis" style="margin-bottom: 10px;">
+          <div class="kpi">
+            <div class="label">Bãi Đỗ / Sạc</div>
+            <div class="value" id="hub-pads-metric">5 <small>/ 6 Docks</small></div>
+          </div>
+          <div class="kpi">
+            <div class="label">Công Suất Giờ</div>
+            <div class="value" id="hub-cap-metric">240 <small>lượt/h</small></div>
+          </div>
+          <div class="kpi">
+            <div class="label">Pin Sẵn Sàng</div>
+            <div class="value" style="color: var(--accent);">24 <small>pack</small></div>
+          </div>
+          <div class="kpi">
+            <div class="label">Hàng Trong Kho</div>
+            <div class="value" id="hub-inv-metric">520 <small>kiện</small></div>
+          </div>
+        </div>
+
+        <!-- Vertiport Flight Operations & Schedule Table (FIDS) -->
+        <div class="fids-board">
+          <div class="fids-header-row">
+            <span id="fids-board-title">✈ BẢNG ĐIỀU HÀNH CHUYẾN BAY VERTIPORT</span>
+            <span style="font-size: 10px; color: var(--accent);">● LIVE SCHEDULER</span>
+          </div>
+
+          <!-- FIDS Filter Tabs: Departures, Arrivals, History -->
+          <div class="fids-tabs-row" id="fids-tabs">
+            <button class="fids-tab-btn active" data-fids="departures">🛫 Xuất Phát (<span id="count-fids-dep">8</span>)</button>
+            <button class="fids-tab-btn" data-fids="arrivals">🛬 Bay Tới (<span id="count-fids-arr">6</span>)</button>
+            <button class="fids-tab-btn" data-fids="history">📜 Đã Tiếp Nhận (<span id="count-fids-hist">6</span>)</button>
+          </div>
+          <div style="font-size: 10px; color: var(--muted); margin: 4px 0 6px; font-style: italic;">
+            💡 Click vào từng dòng để xem thông tin chi tiết & định vị 3D chuyến bay
+          </div>
+
+          <div style="max-height: 270px; overflow-y: auto;">
+            <table class="fids-table">
+              <thead id="fids-table-head">
+                <!-- Dynamically rendered according to active tab -->
+              </thead>
+              <tbody id="fids-active-body">
+                <!-- Populated dynamically via JS with clickable rows -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div style="margin-top: 10px; display: grid; gap: 6px;">
+          <button class="btn small" id="btn-hub-battery-swap" style="width: 100%; background: rgba(16, 185, 129, 0.15); border-color: #10b981; color: #6ee7b7;">
+            🔋 Xem Trạm Đổi Pin Robot Tự Động 90s
+          </button>
+          <button class="btn small primary" id="btn-focus-hub-cam" style="width: 100%;">
+            🔍 Zoom Vào Bãi Đáp Hub
+          </button>
+        </div>
+      </section>
+    </div>
+  </aside>
+
+  <!-- Bottom Timeline & Flight Strip -->
+  <aside class="panel bottom">
+    <div class="tracker-header">
+      <div style="font-weight: 600; font-size: 13px; display: flex; align-items: center; gap: 8px;">
+        <span>Đội bay 60 Drone thời gian thực</span>
+        <small style="color: var(--muted); font-weight: 400;">(Click Drone để xem Telemetry & Giấy phép BQP, Click Hub để xem Bảng FIDS)</small>
+      </div>
+      <div class="btn-row" style="align-items: center;">
+        <button class="btn small" id="btn-play-pause">❚❚ Tạm dừng</button>
+        <div class="seg" id="speed-controls">
+          <button class="on" data-speed="1">1×</button>
+          <button data-speed="5">5×</button>
+          <button data-speed="15">15×</button>
+        </div>
+      </div>
+    </div>
+    <div class="flight-list" id="flight-chips-container">
+      <!-- Generated by JS -->
+    </div>
+  </aside>
+
+  <!-- Flight License Registry Modal -->
+  <div class="modal-overlay hidden" id="licenses-modal">
+    <div class="modal-content">
+      <div class="modal-header">
+        <div class="modal-title">
+          <span>📜 Danh Sách Giấy Phép Bay (Cục Tác Chiến BQP & CAAV)</span>
+        </div>
+        <button class="btn small" id="btn-close-licenses" style="padding: 2px 8px;">✕</button>
+      </div>
+      <div id="licenses-list-container">
+        <!-- Rendered by JS -->
+      </div>
+    </div>
+  </div>
+
+  <!-- Dispatch Modal -->
+  <div class="modal-overlay hidden" id="dispatch-modal">
+    <div class="modal-content">
+      <div class="modal-header">
+        <div class="modal-title">
+          <span>⚡ Điều Phối Chuyến Bay Drone Mới</span>
+        </div>
+        <button class="btn small" id="btn-close-dispatch" style="padding: 2px 8px;">✕</button>
+      </div>
+
+      <div class="field">
+        <span>Hub xuất phát:</span>
+        <select class="input" id="disp-hub">
+          <option value="HUB-01">Hub 01 · Nhổn Logistics Center</option>
+          <option value="HUB-02" selected>Hub 02 · Cầu Giấy Central Skyport</option>
+          <option value="HUB-03">Hub 03 · Kim Mã Commercial Hub</option>
+          <option value="HUB-04">Hub 04 · Ga Hà Nội Express Port</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <span>Bãi đáp nhận hàng:</span>
+        <select class="input" id="disp-target">
+          <option value="DP-01">DP-01 · Keangnam Landmark 72 SkyPad (280m)</option>
+          <option value="DP-02">DP-02 · ĐH Quốc Gia Hà Nội Campus</option>
+          <option value="DP-03">DP-03 · KĐT Ngoại Giao Đoàn - Tây Hồ</option>
+          <option value="DP-04" selected>DP-04 · Viện Huyết Học & Truyền Máu TW (Cấp cứu)</option>
+          <option value="DP-05">DP-05 · Vinhomes Metropolis Liễu Giai</option>
+          <option value="DP-06">DP-06 · Khu Công Nghệ Duy Tân</option>
+          <option value="DP-07">DP-07 · Sân Vận Động Mỹ Đình</option>
+          <option value="DP-10">DP-10 · Cát Linh Complex</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <span>Loại hàng hóa vận chuyển:</span>
+        <select class="input" id="disp-cargo">
+          <option value="Mẫu sinh phẩm y tế khẩn" selected>🩺 Mẫu sinh phẩm y tế khẩn (1.2 kg · Khẩn cấp)</option>
+          <option value="Thuốc đặc trị & Huyết thanh">💊 Thuốc đặc trị & Huyết thanh (0.8 kg · Khẩn cấp)</option>
+          <option value="Linh kiện vi cơ bán dẫn">🔬 Linh kiện vi cơ bán dẫn (2.4 kg · Cao)</option>
+          <option value="Thiết bị y tế cấp cứu Defibrillator">⚡ Thiết bị y tế Defibrillator (3.2 kg · Tối khẩn)</option>
+          <option value="Bưu kiện hỏa tốc tài liệu">📁 Bưu kiện hỏa tốc tài liệu (0.6 kg · Tiêu chuẩn)</option>
+        </select>
+      </div>
+
+      <div style="margin-top: 16px; display: flex; justify-content: flex-end; gap: 8px;">
+        <button class="btn" id="btn-cancel-dispatch">Hủy</button>
+        <button class="btn primary" id="btn-confirm-dispatch">🚀 Cất cánh ngay</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Zone Detail Modal Dialog (Click vào 3D Zone hiển thị thông tin) -->
+  <div id="zone-detail-modal" class="modal-backdrop hidden">
+    <div class="modal" style="width: 520px; max-width: 92vw;">
+      <div class="modal-header">
+        <span id="zone-modal-title" style="color: #ff3b30; font-weight: 700;">⛔ THÔNG TIN VÙNG QUẢN LÝ KHÔNG PHẬN</span>
+        <button class="btn small" id="btn-close-zone-modal" style="padding: 2px 8px;">✕</button>
+      </div>
+      <div class="modal-body" style="padding: 16px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+          <h2 id="zone-modal-name" style="margin: 0; font-size: 16px; color: var(--text);">Quảng Trường Ba Đình & Lăng Bác</h2>
+          <span class="badge" id="zone-modal-badge" style="font-size: 11px;">Class A</span>
+        </div>
+        <div id="zone-modal-sec-level" style="font-size: 11px; font-weight: 600; color: #ff3b30; margin-bottom: 10px; font-family: var(--mono);">
+          MỨC ĐỘ TỐI CAO · BẢO VỆ 24/7 BẰNG HỆ THỐNG C-UAS TỰ ĐỘNG
+        </div>
+        <p id="zone-modal-desc" style="font-size: 12px; color: var(--muted); line-height: 1.5; margin-bottom: 12px; background: rgba(15, 23, 42, 0.4); padding: 8px 10px; border-radius: 6px; border: 1px solid rgba(255, 255, 255, 0.06);">
+          Khu vực trung tâm chính trị đặc biệt trọng yếu quốc gia...
+        </p>
+
+        <table class="kv" style="margin-bottom: 12px;">
+          <tbody>
+            <tr><td>Cơ quan quản lý</td><td id="zone-modal-auth" style="font-weight: 600; color: var(--text);">Bộ Quốc Phòng (Cục Tác Chiến)</td></tr>
+            <tr><td>Giấy phép yêu cầu</td><td id="zone-modal-license" style="font-family: var(--mono); color: var(--drone-cyan); font-weight: 600;">LIC-BQP-DEF</td></tr>
+            <tr><td>Bán kính vùng (R)</td><td id="zone-modal-radius" style="font-family: var(--mono);">780m</td></tr>
+            <tr><td>Trần cao độ tối đa</td><td id="zone-modal-height" style="font-family: var(--mono);">350m AGL</td></tr>
+            <tr><td>Trạm chế áp C-UAS</td><td id="zone-modal-cuas" style="color: #d946ef; font-weight: 600;">Trạm Tác Chiến Điện Tử Ba Đình (45 kW)</td></tr>
+            <tr><td>Căn cứ pháp lý</td><td id="zone-modal-legal" style="font-size: 11px; color: var(--muted);">Nghị định 36/2008/NĐ-CP</td></tr>
+          </tbody>
+        </table>
+
+        <div style="display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px;">
+          <button class="btn small" id="btn-zone-zoom">🔍 Zoom Vào Vùng</button>
+          <button class="btn small danger" id="btn-zone-sim-breach">🚨 Thử Nghiệm Xâm Phạm & Chế Áp</button>
+          <button class="btn small" id="btn-close-zone-modal-2">Đóng</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Flight Detail Modal Dialog (Click vào dòng lịch bay FIDS) -->
+  <div id="flight-detail-modal" class="modal-backdrop hidden">
+    <div class="modal" style="width: 530px; max-width: 92vw;">
+      <div class="modal-header">
+        <span id="flight-modal-title" style="color: var(--drone-cyan); font-weight: 700;">✈ CHI TIẾT CHUYẾN BAY VERTIPORT</span>
+        <button class="btn small" id="btn-close-flight-modal" style="padding: 2px 8px;">✕</button>
+      </div>
+      <div class="modal-body" style="padding: 16px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+          <div>
+            <h2 id="flight-modal-no" style="margin: 0; font-size: 18px; color: var(--drone-cyan); font-family: var(--mono);">VN-DR08</h2>
+            <div id="flight-modal-drone" style="font-size: 12px; color: var(--muted);">AeroDrop Falcon V3 · DR-08</div>
+          </div>
+          <span class="badge ok" id="flight-modal-badge" style="font-size: 11px;">ĐÃ TIẾP NHẬN</span>
+        </div>
+
+        <div class="flight-modal-route-bar" style="background: rgba(15, 23, 42, 0.65); padding: 10px 14px; border-radius: 6px; margin-bottom: 12px; border: 1px solid rgba(0, 240, 255, 0.2);">
+          <div style="display: flex; justify-content: space-between; align-items: center;">
+            <div>
+              <div style="font-size: 10px; color: var(--muted); text-transform: uppercase;">Nơi Cất Cánh</div>
+              <b id="flight-modal-origin" style="font-size: 13px; color: var(--text);">Hub 01 Nhổn</b>
+            </div>
+            <div style="font-size: 20px; color: var(--drone-cyan);">➔</div>
+            <div style="text-align: right;">
+              <div style="font-size: 10px; color: var(--muted); text-transform: uppercase;">Nơi Tiếp Nhận</div>
+              <b id="flight-modal-dest" style="font-size: 13px; color: var(--text);">Hub 02 Cầu Giấy</b>
+            </div>
+          </div>
+        </div>
+
+        <table class="kv" style="margin-bottom: 12px;">
+          <tbody>
+            <tr><td>Loại lịch trình</td><td id="flight-modal-type" style="font-weight: 600; color: var(--text);">Đang bay tới tiếp nhận</td></tr>
+            <tr><td>Bãi đáp / Cổng phóng</td><td id="flight-modal-gate" style="font-family: var(--mono); color: var(--fids-yellow); font-weight: 600;">PAD-02</td></tr>
+            <tr><td>Giờ cất cánh</td><td id="flight-modal-dep" style="font-family: var(--mono);">09:15</td></tr>
+            <tr><td>Giờ tiếp nhận / ETA</td><td id="flight-modal-arr" style="font-family: var(--mono); color: var(--fids-yellow);">09:28</td></tr>
+            <tr><td>Kiện hàng vận chuyển</td><td id="flight-modal-cargo" style="color: var(--text);">🩺 Mẫu sinh phẩm y tế khẩn (1.5 kg)</td></tr>
+            <tr><td>Giấy phép bay BQP</td><td id="flight-modal-license" style="font-family: var(--mono); color: var(--drone-cyan);">LIC-BQP-MED</td></tr>
+            <tr><td>Vận tốc & Pin còn</td><td id="flight-modal-telemetry" style="font-family: var(--mono);">82 km/h · Pin: 82%</td></tr>
+            <tr><td>Quãng đường bay</td><td id="flight-modal-dist" style="font-family: var(--mono);">5.4 km · Tầng 3 (110m)</td></tr>
+          </tbody>
+        </table>
+
+        <div style="display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px;">
+          <button class="btn small primary" id="btn-flight-track-3d">🎯 Định Vị UAV Trên Bản Đồ 3D</button>
+          <button class="btn small" id="btn-close-flight-modal-2">Đóng</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Automated Battery Swap Station Modal -->
+  <div id="battery-swap-modal" class="modal-backdrop hidden">
+    <div class="modal" style="width: 720px; max-width: 95vw;">
+      <div class="modal-header">
+        <span style="color: #10b981; font-weight: 700; display: flex; align-items: center; gap: 8px;">
+          🔋 TRẠM ĐỔI PIN ROBOT TỰ ĐỘNG VERTIPORT (ROBOTIC 90-SEC SWAP)
+        </span>
+        <button class="btn small" id="btn-close-battery-swap" style="padding: 2px 8px;">✕</button>
+      </div>
+      <div class="modal-body" style="padding: 16px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.3); border-radius: 8px; padding: 10px 14px;">
+          <div>
+            <div style="font-size: 11px; color: var(--muted); text-transform: uppercase;">UAV Đang Đổi Pin</div>
+            <b id="swap-drone-id" style="font-size: 16px; color: var(--text); font-family: var(--mono);">VN-DR02 (AeroDrop Falcon V3)</b>
+            <div id="swap-stage-text" style="font-size: 12px; color: #10b981; font-weight: 600; margin-top: 2px;">
+              Robot đang rút Pack pin cạn (14%) chuyển khay ni-tơ...
+            </div>
+          </div>
+          <div style="text-align: right;">
+            <div style="font-size: 10px; color: var(--muted);">ĐẾM NGƯỢC CHU KỲ</div>
+            <div id="swap-countdown" style="font-size: 26px; font-weight: 700; color: #10b981; font-family: var(--mono);">
+              58<small style="font-size: 14px;">s</small>
+            </div>
+          </div>
+        </div>
+
+        <!-- Progress bar -->
+        <div style="background: rgba(255, 255, 255, 0.08); height: 8px; border-radius: 4px; overflow: hidden; margin-bottom: 14px;">
+          <div id="swap-progress-bar" style="height: 100%; width: 42%; background: linear-gradient(90deg, #10b981, #00f0ff); transition: width 0.3s ease;"></div>
+        </div>
+
+        <!-- 24-Bay Battery Charging Matrix -->
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+          <b style="font-size: 12px; color: var(--text);">Ngăn Chứa Pin Thông Minh (24 Pack Li-ion 6S 24.8V)</b>
+          <span style="font-size: 11px; color: var(--muted);">21 Sẵn Sàng · 2 Đang Sạc Nhanh · 1 Cạn Pin</span>
+        </div>
+        <div id="battery-swap-grid" class="battery-swap-grid">
+          <!-- Populated by JS -->
+        </div>
+
+        <!-- Facility Analytics Row -->
+        <div class="kpis" style="margin-top: 14px;">
+          <div class="kpi">
+            <div class="label">Sức Khỏe Pin (SoH)</div>
+            <div class="value" style="color: #10b981;">98.4%</div>
+          </div>
+          <div class="kpi">
+            <div class="label">Nhiệt Độ Cell Pin</div>
+            <div class="value" style="color: #38bdf8;">27.8°C</div>
+          </div>
+          <div class="kpi">
+            <div class="label">Điện Mặt Trời Hub</div>
+            <div class="value" style="color: #f59e0b;">46.2 <small>kW</small></div>
+          </div>
+          <div class="kpi">
+            <div class="label">Chu Kỳ Thay/Ngày</div>
+            <div class="value">248 <small>lượt</small></div>
+          </div>
+        </div>
+
+        <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px;">
+          <button class="btn small primary" id="btn-trigger-new-swap">🔄 Kích Hoạt Lại Chu Kỳ 90s</button>
+          <button class="btn small" id="btn-close-battery-swap-2">Đóng</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Proof-of-Delivery (PoD) Digital Receipt Modal -->
+  <div id="pod-receipt-modal" class="modal-backdrop hidden">
+    <div class="modal" style="width: 530px; max-width: 92vw;">
+      <div class="modal-header">
+        <span style="color: var(--drone-cyan); font-weight: 700; display: flex; align-items: center; gap: 8px;">
+          📜 BIÊN NHẬN ĐIỆN TỬ BÀN GIAO HÀNG (PROOF-OF-DELIVERY - PoD)
+        </span>
+        <button class="btn small" id="btn-close-pod" style="padding: 2px 8px;">✕</button>
+      </div>
+      <div class="modal-body" style="padding: 16px;">
+        <div class="pod-receipt-card" style="background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(0, 240, 255, 0.25); border-radius: 8px; padding: 12px; margin-bottom: 12px;">
+          <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 10px; border-bottom: 1px dashed rgba(255, 255, 255, 0.15); padding-bottom: 8px;">
+            <div>
+              <div style="font-size: 10px; color: var(--muted); text-transform: uppercase;">MÃ BIÊN NHẬN SỐ (PoD)</div>
+              <b id="pod-modal-id" style="font-size: 16px; color: var(--drone-cyan); font-family: var(--mono);">POD-HN-2026-8812</b>
+            </div>
+            <span class="badge ok">ĐÃ XÁC NHẬN</span>
+          </div>
+
+          <div style="display: flex; gap: 14px; margin-bottom: 12px;">
+            <div id="pod-qr-code" style="width: 80px; height: 80px; background: #fff; padding: 4px; border-radius: 6px; display: grid; place-items: center; flex-shrink: 0;">
+              <canvas id="pod-qr-canvas" width="72" height="72"></canvas>
+            </div>
+            <div style="font-size: 12px; line-height: 1.5; color: var(--text);">
+              <div>Người nhận: <b id="pod-recipient">BS. Nguyễn Văn A (Khoa Cấp Cứu)</b></div>
+              <div>Bãi tiếp nhận: <b id="pod-location">Viện Huyết Học & Truyền Máu TW (Bãi SkyPad 04)</b></div>
+              <div>Thời gian: <b id="pod-timestamp" style="font-family: var(--mono); color: var(--fids-yellow);">10:28:42 · 18/11/2026</b></div>
+              <div style="margin-top: 4px;">Cơ chế bàn giao: <span class="badge" style="background: rgba(0,240,255,0.15); color: var(--drone-cyan);">Cáp tời Winch tự động</span></div>
+            </div>
+          </div>
+
+          <table class="kv" style="margin-bottom: 10px;">
+            <tbody>
+              <tr><td>Chuyến bay / UAV</td><td id="pod-flight-drone" style="font-family: var(--mono);">VN-DR04 (AeroDrop Falcon V3)</td></tr>
+              <tr><td>Kiện hàng</td><td id="pod-cargo" style="color: var(--text); font-weight: 600;">Mẫu máu & Tế bào gốc lạnh (1.5 kg)</td></tr>
+              <tr><td>Tọa độ GPS tiếp đất</td><td id="pod-gps" style="font-family: var(--mono); color: var(--drone-cyan);">21.0185°N, 105.7892°E</td></tr>
+              <tr><td>Chữ ký mật mã UTM</td><td id="pod-crypto-sign" style="font-family: var(--mono); font-size: 10px; color: var(--muted); word-break: break-all;">SHA256:8f9b4c2e71d0e5a8f23491cba09e13f4b3a1</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px;">
+          <button class="btn small" id="btn-close-pod-2">Đóng</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- UTM Blackbox & Penalty Violation Ticketing Modal -->
+  <div id="violations-modal" class="modal-backdrop hidden">
+    <div class="modal" style="width: 820px; max-width: 95vw;">
+      <div class="modal-header">
+        <span style="color: #ef4444; font-weight: 700; display: flex; align-items: center; gap: 8px;">
+          📋 HỘP ĐEN GIÁM SÁT & BIÊN BẢN PHẠT NGUỘI HÀNG KHÔNG (UTM BLACKBOX)
+        </span>
+        <button class="btn small" id="btn-close-violations" style="padding: 2px 8px;">✕</button>
+      </div>
+      <div class="modal-body" style="padding: 16px;">
+        <div class="kpis" style="margin-bottom: 12px;">
+          <div class="kpi">
+            <div class="label">Tổng Vi Phạm Ghi Nhận</div>
+            <div class="value" style="color: #ef4444;" id="kpi-total-violations">5 <small>vụ</small></div>
+          </div>
+          <div class="kpi">
+            <div class="label">Tổng Tiền Phạt Ước Tính</div>
+            <div class="value" style="color: #f59e0b;" id="kpi-total-fines">52.500.000 <small>VNĐ</small></div>
+          </div>
+          <div class="kpi">
+            <div class="label">Tỷ Lệ Tuân Thủ Không Phận</div>
+            <div class="value" style="color: #10b981;">97.4%</div>
+          </div>
+          <div class="kpi">
+            <div class="label">Cơ Quan Ban Hành</div>
+            <div class="value" style="font-size: 12px; color: var(--text);">Cục Hàng Không & Cục Tác Chiến BQP</div>
+          </div>
+        </div>
+
+        <div style="max-height: 250px; overflow-y: auto; border: 1px solid var(--border); border-radius: 6px; margin-bottom: 12px;">
+          <table class="fids-table">
+            <thead>
+              <tr>
+                <th>MÃ BIÊN BẢN</th>
+                <th>THỜI GIAN</th>
+                <th>CHUYẾN / UAV</th>
+                <th>HÀNH VI VI PHẠM</th>
+                <th>MỨC PHẠT</th>
+                <th>TRẠNG THÁI</th>
+              </tr>
+            </thead>
+            <tbody id="violations-tbody">
+              <!-- Rendered via JS -->
+            </tbody>
+          </table>
+        </div>
+
+        <div id="violation-ticket-card" class="violation-ticket-card hidden" style="background: rgba(239, 68, 68, 0.08); border: 1px solid rgba(239, 68, 68, 0.3); border-radius: 8px; padding: 12px; margin-top: 10px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+            <b id="ticket-header" style="color: #ef4444; font-size: 14px;">QUYẾT ĐỊNH XỬ PHẠT VI PHẠM HÀNH CHÍNH SỐ #VIO-2026-001</b>
+            <span class="badge danger" id="ticket-severity">MỨC ĐỘ: NGHIÊM TRỌNG</span>
+          </div>
+          <div id="ticket-body" style="font-size: 12px; line-height: 1.6; color: var(--text);">
+            <!-- Dynamic Ticket Details -->
+          </div>
+          <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px;">
+            <button class="btn small primary" id="btn-locate-violation-3d">🎯 Định Vị Tọa Độ Vi Phạm Trên 3D</button>
+          </div>
+        </div>
+
+        <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px;">
+          <button class="btn small" id="btn-close-violations-2">Đóng</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- BQP Automated Flight Clearance & Approval Modal (Quy Trình Cấp Phép Bay BQP) -->
+  <div id="flight-clearance-modal" class="modal-backdrop hidden">
+    <div class="modal" style="width: 860px; max-width: 95vw;">
+      <div class="modal-header" style="border-bottom: 1px solid rgba(245, 158, 11, 0.3); padding-bottom: 12px;">
+        <div>
+          <div style="color: #f59e0b; font-weight: 800; font-size: 15px; display: flex; align-items: center; gap: 8px;">
+            🎖️ HỆ THỐNG THẨM ĐỊNH AI 4D & CẤP GIẤY PHÉP BAY QUÂN SỰ BQP
+          </div>
+          <div style="font-size: 11px; color: var(--muted); margin-top: 3px; font-family: var(--mono);">
+            CỤC TÁC CHIẾN - BỘ TỔNG THAM MƯU QĐND VIỆT NAM · QUẢN LÝ KHÔNG PHẬN TÀU BAY KHÔNG NGƯỜI LÁI (UAV/UTM)
+          </div>
+        </div>
+        <button class="btn small" id="btn-close-clearance" style="padding: 2px 8px;">✕</button>
+      </div>
+
+      <div class="modal-body" style="padding: 14px 4px 6px;">
+        <!-- Step Wizard Progress Bar -->
+        <div class="clearance-wizard-bar">
+          <div class="wizard-step active" id="wstep-1">
+            <span class="step-num">1</span>
+            <span class="step-label">Nộp e-FPL</span>
+          </div>
+          <div class="wizard-line" id="wline-1"></div>
+          <div class="wizard-step" id="wstep-2">
+            <span class="step-num">2</span>
+            <span class="step-label">Thẩm Định AI 4D</span>
+          </div>
+          <div class="wizard-line" id="wline-2"></div>
+          <div class="wizard-step" id="wstep-3">
+            <span class="step-num">3</span>
+            <span class="step-label">Phê Duyệt BQP</span>
+          </div>
+          <div class="wizard-line" id="wline-3"></div>
+          <div class="wizard-step" id="wstep-4">
+            <span class="step-num">4</span>
+            <span class="step-label">Xuất Kích 3D</span>
+          </div>
+        </div>
+
+        <!-- STAGE 1: Nộp Kế Hoạch Bay Điện Tử (e-FPL Filing) -->
+        <div id="clearance-stage-1" class="clearance-stage-content">
+          <div style="background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 8px; padding: 14px; margin-bottom: 12px;">
+            <div style="font-size: 12.5px; font-weight: 700; color: var(--drone-cyan); margin-bottom: 10px; display: flex; align-items: center; gap: 6px;">
+              📄 KHAI BÁO KẾ HOẠCH BAY ĐIỆN TỬ (ELECTRONIC FLIGHT PLAN - e-FPL)
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 10px;">
+              <div>
+                <label class="form-label" style="font-size: 11px; color: var(--muted); display: block; margin-bottom: 4px;">Đơn Vị Khai Thác (UAS Operator):</label>
+                <select id="fpl-operator" class="form-select" style="width: 100%; padding: 6px 10px; background: rgba(5, 8, 16, 0.9); border: 1px solid var(--border); color: var(--text); border-radius: 4px; font-size: 12px;">
+                  <option value="Viettel Post Drone Logistics" selected>Viettel Post Drone Logistics (Quân Đội)</option>
+                  <option value="VNPost Air Express">VNPost Air Express (Bưu Điện Việt Nam)</option>
+                  <option value="MedAir Logistics Cấp Cứu Y Tế">MedAir Logistics Cấp Cứu Y Tế</option>
+                  <option value="Techcom Air Express">Techcom Air Express</option>
+                  <option value="Trung Tâm Khảo Sát Đô Thị Hà Nội">Trung Tâm Khảo Sát Đô Thị Hà Nội</option>
+                </select>
+              </div>
+
+              <div>
+                <label class="form-label" style="font-size: 11px; color: var(--muted); display: block; margin-bottom: 4px;">Mục Đích & Loại Nhiệm Vụ (Mission Type):</label>
+                <select id="fpl-mission" class="form-select" style="width: 100%; padding: 6px 10px; background: rgba(5, 8, 16, 0.9); border: 1px solid var(--border); color: var(--text); border-radius: 4px; font-size: 12px;">
+                  <option value="Mẫu máu & Tế bào gốc lạnh" selected>🩸 [CẤP CỨU] Vận chuyển mẫu máu & tế bào gốc lạnh</option>
+                  <option value="Thiết bị y tế cấp cứu Defibrillator">⚡ [TỐI KHẨN] Máy sốc tim Defibrillator cấp cứu khẩn</option>
+                  <option value="Thuốc đặc trị & Huyết thanh">💊 [CẤP CỨU] Thuốc đặc trị kháng độc & huyết thanh</option>
+                  <option value="Linh kiện vi cơ bán dẫn">🔬 [ƯU TIÊN] Linh kiện vi cơ bán dẫn bán ngạch</option>
+                  <option value="Bưu kiện hỏa tốc tài liệu">📦 [TIÊU CHUẨN] Bưu phẩm hỏa tốc chuyển phát nhanh</option>
+                </select>
+              </div>
+
+              <div>
+                <label class="form-label" style="font-size: 11px; color: var(--muted); display: block; margin-bottom: 4px;">Dòng Tàu Bay (UAS Aircraft Model):</label>
+                <select id="fpl-model" class="form-select" style="width: 100%; padding: 6px 10px; background: rgba(5, 8, 16, 0.9); border: 1px solid var(--border); color: var(--text); border-radius: 4px; font-size: 12px;">
+                  <option value="AeroDrop Falcon V3" selected>VTOL Hybrid Wings: AeroDrop Falcon V3 (Tốc độ 82 km/h · Tầm 35 km)</option>
+                  <option value="HexaLift Heavy Pro">Heavy-Lift Hexacopter: HexaLift Heavy Pro (Tải 7.5 kg · 50 km/h)</option>
+                  <option value="SkyCourier X4">Urban Courier: SkyCourier X4 (Tải 2.8 kg · 56 km/h · Giảm âm)</option>
+                </select>
+              </div>
+
+              <div>
+                <label class="form-label" style="font-size: 11px; color: var(--muted); display: block; margin-bottom: 4px;">Phi Công Chỉ Huy BVLOS & Mã Kênh C2:</label>
+                <input id="fpl-pilot" type="text" value="Cpt. Vũ Thành Nam (BVLOS Cert #BQP-8824)" style="width: 100%; padding: 6px 10px; background: rgba(5, 8, 16, 0.9); border: 1px solid var(--border); color: var(--text); border-radius: 4px; font-size: 12px; font-family: var(--mono);" />
+              </div>
+
+              <div>
+                <label class="form-label" style="font-size: 11px; color: var(--muted); display: block; margin-bottom: 4px;">Điểm Cất Cánh (Origin Vertiport):</label>
+                <select id="fpl-origin" class="form-select" style="width: 100%; padding: 6px 10px; background: rgba(5, 8, 16, 0.9); border: 1px solid var(--border); color: var(--text); border-radius: 4px; font-size: 12px;">
+                  <!-- Filled via JS from HUBS -->
+                </select>
+              </div>
+
+              <div>
+                <label class="form-label" style="font-size: 11px; color: var(--muted); display: block; margin-bottom: 4px;">Điểm Hạ Cánh / Bàn Giao (Target Drop Pod):</label>
+                <select id="fpl-target" class="form-select" style="width: 100%; padding: 6px 10px; background: rgba(5, 8, 16, 0.9); border: 1px solid var(--border); color: var(--text); border-radius: 4px; font-size: 12px;">
+                  <!-- Filled via JS from DROP_PODS -->
+                </select>
+              </div>
+
+              <div>
+                <label class="form-label" style="font-size: 11px; color: var(--muted); display: block; margin-bottom: 4px;">Khung Cao Độ Đăng Ký (Altitude Corridor):</label>
+                <select id="fpl-altitude" class="form-select" style="width: 100%; padding: 6px 10px; background: rgba(5, 8, 16, 0.9); border: 1px solid var(--border); color: var(--text); border-radius: 4px; font-size: 12px;">
+                  <option value="110" selected>FL-110 (Tầng 3: 110m AGL · Hành lang bay nhanh VTOL)</option>
+                  <option value="85">FL-085 (Tầng 2: 85m AGL · Hành lang vận tải hàng nặng)</option>
+                  <option value="55">FL-055 (Tầng 1: 55m AGL · Hành lang cục bộ nội đô)</option>
+                </select>
+              </div>
+
+              <div>
+                <label class="form-label" style="font-size: 11px; color: var(--muted); display: block; margin-bottom: 4px;">Khối Lượng Hàng & Mã Ưu Tiên:</label>
+                <select id="fpl-priority" class="form-select" style="width: 100%; padding: 6px 10px; background: rgba(5, 8, 16, 0.9); border: 1px solid var(--border); color: var(--text); border-radius: 4px; font-size: 12px;">
+                  <option value="Tối khẩn" data-weight="1.5" selected>1.5 kg · PRI-1 Cấp Cứu Tối Khẩn (Cứu sinh & Huyết thanh)</option>
+                  <option value="Cao" data-weight="2.4">2.4 kg · PRI-2 Ưu Tiên Cao (Linh kiện công nghiệp cấp bách)</option>
+                  <option value="Tiêu chuẩn" data-weight="0.8">0.8 kg · PRI-3 Tiêu Chuẩn (Bưu chính thương mại)</option>
+                </select>
+              </div>
+            </div>
+
+            <div style="font-size: 11px; color: var(--muted); background: rgba(56, 189, 248, 0.08); border-left: 3px solid #38bdf8; padding: 6px 10px; border-radius: 2px;">
+              ℹ️ Kế hoạch bay sẽ được nộp tự động lên hệ thống Thẩm định 4D của Cục Tác Chiến BQP. Mọi dữ liệu phân cách và tọa độ được ký số thời gian thực.
+            </div>
+          </div>
+
+          <div style="display: flex; justify-content: flex-end; gap: 8px;">
+            <button class="btn small" id="btn-cancel-clearance">Hủy Bỏ</button>
+            <button class="btn primary small" id="btn-fpl-verify" style="background: linear-gradient(135deg, #f59e0b, #d97706); border-color: #f59e0b; color: #000; font-weight: 700; padding: 6px 16px;">
+              🔍 Tiến Hành Thẩm Định AI 4D & Không Phận ➔
+            </button>
+          </div>
+        </div>
+
+        <!-- STAGE 2: Thẩm Định Tự Động AI 4D Không Phận (AI Automated Clearance) -->
+        <div id="clearance-stage-2" class="clearance-stage-content hidden">
+          <!-- Scanning Bar Animation -->
+          <div style="background: rgba(15, 23, 42, 0.8); border: 1px solid rgba(0, 240, 255, 0.3); border-radius: 6px; padding: 10px 14px; margin-bottom: 12px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+              <span id="ai-scan-status-text" style="font-size: 12px; font-weight: 700; color: var(--drone-cyan);">
+                ⚡ ĐANG KÍCH HOẠT QUÉT ĐA CHIỀU 4D SPATIO-TEMPORAL...
+              </span>
+              <span id="ai-scan-pct" style="font-family: var(--mono); font-weight: 700; color: #10b981;">100%</span>
+            </div>
+            <div style="height: 6px; background: rgba(255, 255, 255, 0.1); border-radius: 3px; overflow: hidden; position: relative;">
+              <div id="ai-scan-bar-fill" style="height: 100%; width: 100%; background: linear-gradient(90deg, #00f0ff, #10b981); transition: width 0.6s ease;"></div>
+            </div>
+          </div>
+
+          <!-- 4 Check Inspection Cards -->
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px;" id="ai-checklist-container">
+            <!-- 1. Geofence Check -->
+            <div class="clearance-check-card" id="card-geofence">
+              <div class="clearance-check-head">
+                <span style="font-weight: 700; font-size: 12px; display: flex; align-items: center; gap: 6px;">
+                  🛡️ 1. Vùng Cấm & Geofence NFZ
+                </span>
+                <span class="badge ok" id="badge-geofence">ĐẠT (PASS)</span>
+              </div>
+              <div class="clearance-check-body" id="text-geofence">
+                Đang quét biên giới vùng cấm...
+              </div>
+            </div>
+
+            <!-- 2. 4D Separation Matrix -->
+            <div class="clearance-check-card" id="card-separation">
+              <div class="clearance-check-head">
+                <span style="font-weight: 700; font-size: 12px; display: flex; align-items: center; gap: 6px;">
+                  ✈️ 2. Ma Trận Phân Cách Không Lưu 4D
+                </span>
+                <span class="badge ok" id="badge-separation">ĐẠT (PASS)</span>
+              </div>
+              <div class="clearance-check-body" id="text-separation">
+                Đang tính toán khoảng cách với 60 UAVs...
+              </div>
+            </div>
+
+            <!-- 3. Micro-Climate Sensors -->
+            <div class="clearance-check-card" id="card-weather">
+              <div class="clearance-check-head">
+                <span style="font-weight: 700; font-size: 12px; display: flex; align-items: center; gap: 6px;">
+                  🌤️ 3. Khí Tượng Cột Quan Trắc (TWR)
+                </span>
+                <span class="badge ok" id="badge-weather">ĐẠT (PASS)</span>
+              </div>
+              <div class="clearance-check-body" id="text-weather">
+                Đang đọc cảm biến gió giật & khí áp...
+              </div>
+            </div>
+
+            <!-- 4. 5G BVLOS C2 Link -->
+            <div class="clearance-check-card" id="card-c2">
+              <div class="clearance-check-head">
+                <span style="font-weight: 700; font-size: 12px; display: flex; align-items: center; gap: 6px;">
+                  📡 4. Đường Truyền C2 5G BVLOS & GNSS
+                </span>
+                <span class="badge ok" id="badge-c2">ĐẠT (PASS)</span>
+              </div>
+              <div class="clearance-check-body" id="text-c2">
+                Đang kiểm tra độ trễ trạm phát & PDOP...
+              </div>
+            </div>
+          </div>
+
+          <div id="ai-scan-banner" style="background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.35); border-radius: 6px; padding: 10px 14px; margin-bottom: 12px; font-size: 12px; color: #a7f3d0; line-height: 1.5;">
+            ✅ <b>KẾT LUẬN THẨM ĐỊNH AI 4D:</b> Hồ sơ đáp ứng 100% tiêu chuẩn an toàn không phận đô thị theo Nghị định 36/2008/NĐ-CP và QCVN 115:2023/BGTVT. Sẵn sàng trình Cục Tác Chiến BQP phê duyệt và ký số!
+          </div>
+
+          <div style="display: flex; justify-content: space-between; gap: 8px;">
+            <button class="btn small" id="btn-back-stage-1">⬅ Quay Lại Sửa Hồ Sơ</button>
+            <button class="btn primary small" id="btn-goto-stage-3" style="background: linear-gradient(135deg, #10b981, #059669); border-color: #10b981; color: #fff; font-weight: 700; padding: 6px 18px;">
+              🎖️ Trình Cục Tác Chiến BQP Ký Duyệt & Đóng Dấu Đỏ ➔
+            </button>
+          </div>
+        </div>
+
+        <!-- STAGE 3: Phê Duyệt Cục Tác Chiến BQP & Cấp Giấy Phép Điện Tử (Command Sign-off) -->
+        <div id="clearance-stage-3" class="clearance-stage-content hidden">
+          <!-- Glassmorphism Military Certificate -->
+          <div class="bqp-certificate-card" style="position: relative; background: radial-gradient(circle at 50% 30%, rgba(30, 41, 59, 0.85), rgba(15, 23, 42, 0.95)); border: 2px solid rgba(245, 158, 11, 0.5); border-radius: 10px; padding: 18px 22px; margin-bottom: 12px; box-shadow: 0 0 25px rgba(245, 158, 11, 0.15); overflow: hidden;">
+            <!-- Certificate Header -->
+            <div style="text-align: center; border-bottom: 1px dashed rgba(245, 158, 11, 0.3); padding-bottom: 10px; margin-bottom: 12px;">
+              <div style="font-size: 11px; font-weight: 700; letter-spacing: 1px; color: var(--text);">CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</div>
+              <div style="font-size: 10.5px; color: var(--muted); margin-bottom: 4px;">Độc lập - Tự do - Hạnh phúc</div>
+              <div style="font-size: 13px; font-weight: 800; color: #f59e0b; margin-top: 6px;">
+                BỘ TỔNG THAM MƯU · CỤC TÁC CHIẾN (BỘ QUỐC PHÒNG)
+              </div>
+              <div style="font-size: 15px; font-weight: 800; color: #ff3b30; margin-top: 4px; letter-spacing: 0.5px;">
+                GIẤY PHÉP BAY TÀU BAY KHÔNG NGƯỜI LÁI ĐÔ THỊ (UAS AIRSPACE CLEARANCE)
+              </div>
+            </div>
+
+            <!-- Certificate Details Grid -->
+            <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 16px; align-items: center;">
+              <div>
+                <table class="kv" style="font-size: 12px; line-height: 1.6;">
+                  <tbody>
+                    <tr><td>Số Giấy Phép (Permit No):</td><td><b id="cert-permit-no" style="font-family: var(--mono); color: #ff3b30; font-size: 14px;">GP-BQP/2026/HN-8842</b></td></tr>
+                    <tr><td>Tàu bay & Callsign:</td><td><b id="cert-callsign" style="font-family: var(--mono); color: var(--fids-yellow);">VN-QY01</b> (<span id="cert-model">AeroDrop Falcon V3</span>)</td></tr>
+                    <tr><td>Đơn vị khai thác:</td><td id="cert-operator" style="font-weight: 600; color: var(--text);">Viettel Post Drone Logistics</td></tr>
+                    <tr><td>Hành lang được duyệt:</td><td><b id="cert-route" style="color: var(--drone-cyan);">Hub 01 Cầu Giấy ➔ DP-04 Viện Huyết Học TW</b></td></tr>
+                    <tr><td>Trần cao độ cho phép:</td><td><span id="cert-alt" style="font-family: var(--mono); font-weight: 600; color: #10b981;">110m AGL (FL-110 Tầng 3)</span></td></tr>
+                    <tr><td>Mục đích nhiệm vụ:</td><td><span id="cert-mission" style="color: var(--text);">Mẫu máu & Tế bào gốc lạnh (PRI-1 Tối khẩn)</span></td></tr>
+                    <tr><td>Hiệu lực cấp phép:</td><td><span id="cert-validity" style="font-family: var(--mono); color: var(--text);">18/11/2026 10:45:00 → 12:45:00 (120 phút)</span></td></tr>
+                    <tr><td>Sĩ quan phê duyệt:</td><td><span id="cert-officer" style="color: #f59e0b; font-weight: 600;">Đại tá Trần Hùng Sơn - Trực ban Tác chiến BQP</span></td></tr>
+                    <tr><td>Transponder C2 BVLOS:</td><td><code id="cert-transponder" style="color: var(--drone-cyan); font-size: 11px;">C2-BVLOS-5G-88421</code></td></tr>
+                    <tr><td>Chữ ký điện tử SHA-256:</td><td><code id="cert-crypto" style="font-size: 9.5px; color: var(--muted); word-break: break-all;">SHA256:7f4a9b2ce81d0f5a892b1134a6</code></td></tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <!-- Right: Holographic Red Military Seal & QR Code -->
+              <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;">
+                <!-- Animated Military Seal -->
+                <div class="bqp-seal-wrapper">
+                  <div class="bqp-seal">
+                    <div class="bqp-seal-outer-circle"></div>
+                    <div class="bqp-seal-inner-circle"></div>
+                    <div class="bqp-seal-text-top">BỘ QUỐC PHÒNG ★ CỤC TÁC CHIẾN</div>
+                    <div class="bqp-seal-star">★</div>
+                    <div class="bqp-seal-badge">ĐÃ PHÊ DUYỆT</div>
+                    <div class="bqp-seal-code" id="bqp-seal-code">HN-8842</div>
+                  </div>
+                </div>
+
+                <!-- Secure QR Code -->
+                <div class="cert-qr-box" style="background: #ffffff; padding: 5px; border-radius: 4px; box-shadow: 0 0 10px rgba(0,0,0,0.5);">
+                  <svg width="74" height="74" viewBox="0 0 33 33" shape-rendering="crispEdges">
+                    <rect width="33" height="33" fill="#ffffff"/>
+                    <!-- QR Corners and Pattern -->
+                    <rect x="2" y="2" width="7" height="7" fill="#000000"/>
+                    <rect x="3" y="3" width="5" height="5" fill="#ffffff"/>
+                    <rect x="4" y="4" width="3" height="3" fill="#000000"/>
+                    <rect x="24" y="2" width="7" height="7" fill="#000000"/>
+                    <rect x="25" y="3" width="5" height="5" fill="#ffffff"/>
+                    <rect x="26" y="4" width="3" height="3" fill="#000000"/>
+                    <rect x="2" y="24" width="7" height="7" fill="#000000"/>
+                    <rect x="3" y="25" width="5" height="5" fill="#ffffff"/>
+                    <rect x="4" y="26" width="3" height="3" fill="#000000"/>
+                    <!-- Data points -->
+                    <rect x="11" y="4" width="2" height="2" fill="#000000"/>
+                    <rect x="15" y="3" width="2" height="3" fill="#000000"/>
+                    <rect x="19" y="5" width="2" height="2" fill="#000000"/>
+                    <rect x="11" y="9" width="3" height="2" fill="#000000"/>
+                    <rect x="16" y="11" width="3" height="3" fill="#ff0000"/>
+                    <rect x="21" y="10" width="2" height="2" fill="#000000"/>
+                    <rect x="13" y="16" width="7" height="2" fill="#000000"/>
+                    <rect x="10" y="21" width="2" height="3" fill="#000000"/>
+                    <rect x="14" y="24" width="3" height="2" fill="#000000"/>
+                    <rect x="19" y="23" width="2" height="3" fill="#000000"/>
+                    <rect x="23" y="18" width="2" height="2" fill="#000000"/>
+                    <rect x="27" y="15" width="3" height="2" fill="#000000"/>
+                    <rect x="25" y="25" width="2" height="2" fill="#000000"/>
+                  </svg>
+                </div>
+                <div style="font-size: 9.5px; font-family: var(--mono); color: var(--muted); text-align: center;">Mã QR BQP Định Danh</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Bottom Action Buttons -->
+          <div style="display: flex; justify-content: space-between; gap: 8px;">
+            <button class="btn small" id="btn-back-stage-2">⬅ Xem Lại Kết Quả AI 4D</button>
+            <button class="btn primary small" id="btn-activate-sortie" style="background: linear-gradient(135deg, #10b981, #059669); border-color: #10b981; color: #ffffff; font-weight: 800; font-size: 13px; padding: 8px 24px; box-shadow: 0 0 16px rgba(16, 185, 129, 0.45); letter-spacing: 0.5px;">
+              🚀 XUẤT KÍCH 3D NGAY LẬP TỨC (SPAWN SORTIE)
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5-STEP ORDER CREATION & MISSION DISPATCH WIZARD MODAL -->
+  <div id="order-dispatch-modal" class="modal-backdrop hidden">
+    <div class="modal" style="width: 900px; max-width: 95vw;">
+      <div class="modal-header" style="border-bottom: 1px solid rgba(0, 240, 255, 0.3); padding-bottom: 10px;">
+        <div>
+          <div style="color: var(--drone-cyan); font-weight: 800; font-size: 15px; display: flex; align-items: center; gap: 8px;">
+            📦 ĐIỀU PHỐI ĐƠN HÀNG & CẤP PHÉP BAY KHÔNG LƯU UTM (5 BƯỚC)
+          </div>
+          <div style="font-size: 11px; color: var(--muted); margin-top: 3px; font-family: var(--mono);">
+            ĐẶT ĐƠN BƯU CHÍNH · AI 3D ROUTING NÉ VÙNG CẤM · KIỂM ĐỊNH GIẤY PHÉP CAAV/BQP HÀ NỘI
+          </div>
+        </div>
+        <button class="btn small" id="btn-close-order-wizard" style="padding: 2px 8px;">✕</button>
+      </div>
+
+      <div class="modal-body" style="padding: 14px 4px 6px;">
+        <!-- Wizard Progress Bar (5 Steps) -->
+        <div class="clearance-wizard-bar">
+          <div class="wizard-step active" id="owstep-1">
+            <span class="step-num">1</span>
+            <span class="step-label">1. Đơn Hàng</span>
+          </div>
+          <div class="wizard-line" id="owline-1"></div>
+          <div class="wizard-step" id="owstep-2">
+            <span class="step-num">2</span>
+            <span class="step-label">2. Chọn UAV</span>
+          </div>
+          <div class="wizard-line" id="owline-2"></div>
+          <div class="wizard-step" id="owstep-3">
+            <span class="step-num">3</span>
+            <span class="step-label">3. AI Routing</span>
+          </div>
+          <div class="wizard-line" id="owline-3"></div>
+          <div class="wizard-step" id="owstep-4">
+            <span class="step-num">4</span>
+            <span class="step-label">4. Giấy Phép & 5G</span>
+          </div>
+          <div class="wizard-line" id="owline-4"></div>
+          <div class="wizard-step" id="owstep-5">
+            <span class="step-num">5</span>
+            <span class="step-label">5. Xuất Kích</span>
+          </div>
+        </div>
+
+        <!-- STAGE 1: Đơn Hàng & Điểm Giao Hàng -->
+        <div id="order-stage-1" class="clearance-stage-content">
+          <div style="background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 8px; padding: 14px; margin-bottom: 12px;">
+            <div style="font-size: 12.5px; font-weight: 700; color: var(--drone-cyan); margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between;">
+              <span>📦 BƯỚC 1: THÔNG TIN ĐƠN HÀNG & ĐỊA ĐIỂM GIAO NHẬN</span>
+              <span style="font-family: var(--mono); font-size: 11px; color: #a7f3d0; background: rgba(16, 185, 129, 0.2); padding: 2px 8px; border-radius: 4px;" id="ord-display-code">Mã: ORD-2026-8819</span>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
+              <div>
+                <label class="form-label" style="font-size: 11px; color: var(--muted); display: block; margin-bottom: 4px;">Khách Hàng / Đơn Vị Gửi Hàng:</label>
+                <input id="ord-customer" type="text" value="Bệnh viện Bạch Mai - Trung tâm Máu Quốc gia" style="width: 100%; padding: 6px 10px; background: rgba(5, 8, 16, 0.9); border: 1px solid var(--border); color: var(--text); border-radius: 4px; font-size: 12px;" />
+              </div>
+
+              <div>
+                <label class="form-label" style="font-size: 11px; color: var(--muted); display: block; margin-bottom: 4px;">Danh Mục Hàng Hóa & Cấp Độ Ưu Tiên:</label>
+                <select id="ord-category" class="form-select" style="width: 100%; padding: 6px 10px; background: rgba(5, 8, 16, 0.9); border: 1px solid var(--border); color: var(--text); border-radius: 4px; font-size: 12px;">
+                  <option value="med_blood" data-icon="🩸" data-name="Mẫu máu & Tế bào gốc lạnh" data-weight="1.5" data-priority="Tối khẩn" selected>🩸 [CẤP CỨU] Mẫu máu & Chế phẩm y tế (Tối khẩn)</option>
+                  <option value="med_vaccine" data-icon="💊" data-name="Thuốc đặc trị & Vắc-xin lạnh" data-weight="2.0" data-priority="Khẩn cấp">💊 [Y TẾ] Thuốc đặc trị & Vắc-xin lạnh bảo ôn 2-8°C</option>
+                  <option value="fast_food" data-icon="🍱" data-name="Suất ăn nóng & Đồ uống hỏa tốc" data-weight="1.2" data-priority="Tiêu chuẩn">🍱 [TIÊU CHUẨN] Suất ăn nóng & Đồ uống công sở</option>
+                  <option value="electronics" data-icon="📱" data-name="Linh kiện vi cơ & Chip bán dẫn" data-weight="3.2" data-priority="Cao">📱 [CÔNG NGHỆ] Linh kiện điện tử & Vi cơ bán dẫn</option>
+                  <option value="documents" data-icon="📄" data-name="Hồ sơ tài liệu bảo mật hỏa tốc" data-weight="0.8" data-priority="Tiêu chuẩn">📄 [TÀI LIỆU] Hồ sơ bảo mật hỏa tốc liên quận</option>
+                  <option value="ecommerce" data-icon="📦" data-name="Bưu phẩm chuyển phát nhanh E-com" data-weight="2.5" data-priority="Tiêu chuẩn">📦 [E-COMMERCE] Bưu phẩm giao hàng tiêu chuẩn</option>
+                </select>
+              </div>
+
+              <div>
+                <label class="form-label" style="font-size: 11px; color: var(--muted); display: flex; justify-content: space-between; margin-bottom: 4px;">
+                  <span>Khối Lượng Hàng (Payload):</span>
+                  <span id="ord-weight-text" style="font-weight: 700; color: #38bdf8;">1.5 kg</span>
+                </label>
+                <input id="ord-weight-slider" type="range" min="0.5" max="7.5" step="0.1" value="1.5" style="width: 100%; accent-color: var(--drone-cyan);" />
+              </div>
+
+              <div>
+                <label class="form-label" style="font-size: 11px; color: var(--muted); display: block; margin-bottom: 4px;">Điểm Xuất Phát (Origin Hub):</label>
+                <select id="ord-origin-hub" class="form-select" style="width: 100%; padding: 6px 10px; background: rgba(5, 8, 16, 0.9); border: 1px solid var(--border); color: var(--text); border-radius: 4px; font-size: 12px;">
+                  <!-- Filled via JS -->
+                </select>
+              </div>
+            </div>
+
+            <!-- Destination Selection: Drop Pod vs 3D Map Pinpoint -->
+            <div style="background: rgba(5, 8, 16, 0.8); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; padding: 12px; margin-top: 6px;">
+              <div style="font-size: 11.5px; font-weight: 700; color: #f59e0b; margin-bottom: 8px; display: flex; align-items: center; justify-content: space-between;">
+                <span>🎯 ĐỊA ĐIỂM GIAO HÀNG (DESTINATION):</span>
+                <span id="ord-pin-badge" style="font-size: 10px; font-family: var(--mono); color: var(--muted);">Chọn Pod hoặc Chấm điểm trên bản đồ</span>
+              </div>
+
+              <div style="display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; margin-bottom: 10px;">
+                <select id="ord-target-pod" class="form-select" style="padding: 7px 10px; background: rgba(15, 23, 42, 0.9); border: 1px solid var(--border); color: var(--text); border-radius: 4px; font-size: 12px;">
+                  <!-- Filled via JS from DROP_PODS -->
+                </select>
+                <button type="button" class="btn small" id="btn-pick-3d-point" style="background: rgba(0, 240, 255, 0.18); border-color: var(--drone-cyan); color: #e0f2fe; font-weight: 700; white-space: nowrap; padding: 7px 14px;">
+                  📍 Chấm Điểm Trên Bản Đồ 3D
+                </button>
+              </div>
+
+              <!-- Route Summary Metric Card -->
+              <div id="ord-dest-summary" style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; background: rgba(15, 23, 42, 0.7); border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 6px; padding: 8px 12px;">
+                <div>
+                  <div style="font-size: 10px; color: var(--muted);">Điểm Đến:</div>
+                  <div style="font-size: 11.5px; font-weight: 700; color: #fff;" id="ord-sum-name">Keangnam SkyPad</div>
+                </div>
+                <div>
+                  <div style="font-size: 10px; color: var(--muted);">Cao Độ Bãi Đáp:</div>
+                  <div style="font-size: 11.5px; font-weight: 700; color: #38bdf8;" id="ord-sum-alt">280m AGL</div>
+                </div>
+                <div>
+                  <div style="font-size: 10px; color: var(--muted);">Cự Ly Thẳng:</div>
+                  <div style="font-size: 11.5px; font-weight: 700; color: #f59e0b;" id="ord-sum-dist">4.1 km</div>
+                </div>
+                <div>
+                  <div style="font-size: 10px; color: var(--muted);">Thời Gian Bay Sơ Bộ:</div>
+                  <div style="font-size: 11.5px; font-weight: 700; color: #10b981;" id="ord-sum-eta">~3.5 phút</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div style="display: flex; justify-content: flex-end; gap: 8px;">
+            <button class="btn small" id="btn-cancel-order">Hủy Bỏ</button>
+            <button class="btn primary small" id="btn-ord-goto-stage-2" style="background: linear-gradient(135deg, #0ea5e9, #0284c7); border-color: #38bdf8; color: #fff; font-weight: 700; padding: 6px 20px;">
+              Tiếp Tục: Chọn Dòng UAV ➔
+            </button>
+          </div>
+        </div>
+
+        <!-- STAGE 2: Chọn Dòng UAV Tối Ưu -->
+        <div id="order-stage-2" class="clearance-stage-content hidden">
+          <div style="background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 8px; padding: 14px; margin-bottom: 12px;">
+            <div style="font-size: 12.5px; font-weight: 700; color: var(--drone-cyan); margin-bottom: 8px;">
+              🚁 BƯỚC 2: AI PHÂN TÍCH TẢI TRỌNG & ĐỀ XUẤT DÒNG TÀU BAY
+            </div>
+
+            <div id="ord-ai-recommend-box" style="background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.4); border-radius: 6px; padding: 8px 12px; margin-bottom: 12px; font-size: 11.5px; color: #a7f3d0;">
+              ⭐ <b>AI KHUYẾN NGHỊ:</b> <span>Phù hợp nhất: SkyCourier X4</span>
+            </div>
+
+            <div class="drone-card-grid" id="ord-drone-cards-container">
+              <!-- Rendered via JS -->
+            </div>
+          </div>
+
+          <div style="display: flex; justify-content: space-between; gap: 8px;">
+            <button class="btn small" id="btn-ord-back-stage-1">⬅ Quay Lại: Đơn Hàng</button>
+            <button class="btn primary small" id="btn-ord-goto-stage-3" style="background: linear-gradient(135deg, #0ea5e9, #0284c7); border-color: #38bdf8; color: #fff; font-weight: 700; padding: 6px 20px;">
+              Tiếp Tục: AI Routing 3D ➔
+            </button>
+          </div>
+        </div>
+
+        <!-- STAGE 3: AI Routing 3D & Phân Tầng Bay -->
+        <div id="order-stage-3" class="clearance-stage-content hidden">
+          <div style="background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 8px; padding: 14px; margin-bottom: 12px;">
+            <div style="font-size: 12.5px; font-weight: 700; color: var(--drone-cyan); margin-bottom: 8px; display: flex; align-items: center; justify-content: space-between;">
+              <span>🗺️ BƯỚC 3: THUẬT TOÁN AI ROUTING 3D NÉ VẬT CẢN & PHÂN TẦNG BAY</span>
+              <button class="btn small" id="btn-toggle-route-preview-map" style="background: rgba(0, 240, 255, 0.15); border-color: var(--drone-cyan); color: #e0f2fe; padding: 2px 10px;">
+                👁️ Xem Trước Tuyến Bay 3D
+              </button>
+            </div>
+
+            <!-- Avoidance Alert Box -->
+            <div id="ord-avoidance-status-box" class="avoidance-alert-box safe">
+              <span id="ord-avoidance-icon" style="font-size: 14px;">🛡️</span>
+              <span id="ord-avoidance-msg">Đường bay an toàn, không giao cắt vùng cấm quân sự.</span>
+            </div>
+
+            <!-- Route Metrics -->
+            <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 12px 0;">
+              <div style="background: rgba(15, 23, 42, 0.8); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; padding: 8px 12px;">
+                <div style="font-size: 10px; color: var(--muted);">Tổng Chiều Dài Tuyến Bay:</div>
+                <div style="font-size: 14px; font-weight: 800; color: #38bdf8;" id="ord-route-length-text">4.8 km</div>
+              </div>
+              <div style="background: rgba(15, 23, 42, 0.8); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; padding: 8px 12px;">
+                <div style="font-size: 10px; color: var(--muted);">Số Điểm Chuyển Hướng (Waypoints):</div>
+                <div style="font-size: 14px; font-weight: 800; color: #f59e0b;" id="ord-route-waypoints-text">6 điểm 3D</div>
+              </div>
+              <div style="background: rgba(15, 23, 42, 0.8); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; padding: 8px 12px;">
+                <div style="font-size: 10px; color: var(--muted);">Hành Lang Không Lưu Quy Hoạch:</div>
+                <div style="font-size: 14px; font-weight: 800; color: #10b981;" id="ord-route-corridor-text">Skyway Alpha</div>
+              </div>
+            </div>
+
+            <!-- Altitude Stratification Selector -->
+            <div>
+              <div style="font-size: 11px; color: var(--muted); margin-bottom: 6px;">Chọn Tầng Bay Hoạt Động (Flight Stratification Tier):</div>
+              <div class="tier-card-grid" id="ord-tier-cards-container">
+                <div class="tier-card" data-alt="45">
+                  <div class="tier-name">TẦNG 1 (URB)</div>
+                  <div class="tier-alt">45m AGL</div>
+                  <div class="tier-desc">Dưới chân cao ốc · Ít gió · Êm ái</div>
+                </div>
+                <div class="tier-card selected" data-alt="85">
+                  <div class="tier-name" style="color: #6ee7b7;">TẦNG 2 (LOG · KHUYÊN DÙNG)</div>
+                  <div class="tier-alt">85m AGL</div>
+                  <div class="tier-desc">Hành lang Skyway chính · Tối ưu tốc độ</div>
+                </div>
+                <div class="tier-card" data-alt="125">
+                  <div class="tier-name">TẦNG 3 (MED/EXP)</div>
+                  <div class="tier-alt">125m AGL</div>
+                  <div class="tier-desc">Bay nhanh liên quận · VTOL & Cấp cứu</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div style="display: flex; justify-content: space-between; gap: 8px;">
+            <button class="btn small" id="btn-ord-back-stage-2">⬅ Quay Lại: Chọn UAV</button>
+            <button class="btn primary small" id="btn-ord-goto-stage-4" style="background: linear-gradient(135deg, #0ea5e9, #0284c7); border-color: #38bdf8; color: #fff; font-weight: 700; padding: 6px 20px;">
+              Tiếp Tục: Thẩm Định Giấy Phép ➔
+            </button>
+          </div>
+        </div>
+
+        <!-- STAGE 4: Thẩm Định Giấy Phép & Khí Tượng, Hạ Tầng -->
+        <div id="order-stage-4" class="clearance-stage-content hidden">
+          <div style="background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 8px; padding: 14px; margin-bottom: 12px;">
+            <div style="font-size: 12.5px; font-weight: 700; color: var(--drone-cyan); margin-bottom: 10px;">
+              📋 BƯỚC 4: THẨM ĐỊNH GIẤY PHÉP BAY & 4 CỔNG AN TOÀN HẠ TẦNG
+            </div>
+
+            <!-- License Card -->
+            <div id="ord-license-matched-card" style="background: rgba(5, 8, 16, 0.85); border: 1px solid #10b981; border-radius: 6px; padding: 10px 14px; margin-bottom: 12px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+                <span style="font-weight: 800; color: #a7f3d0; font-size: 12.5px;" id="ord-lic-name">Giấy phép Vận Chuyển Y Tế Cấp Cứu (GP-BQP/QY-014)</span>
+                <span class="badge ok" id="ord-lic-badge">ĐỦ ĐIỀU KIỆN (VALID)</span>
+              </div>
+              <div style="font-size: 11px; color: var(--muted);" id="ord-lic-desc">Thẩm quyền: Cục Tác Chiến BQP & Cục Hàng Không Việt Nam (CAAV)</div>
+            </div>
+
+            <!-- 4 Pre-flight Gates Grid -->
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+              <div class="clearance-check-card pass">
+                <div class="clearance-check-head">
+                  <span style="font-size: 11.5px; font-weight: 700; color: #fff;">📶 Kết Nối 5G BVLOS C2:</span>
+                  <span class="badge ok">ĐẠT (SA)</span>
+                </div>
+                <div class="clearance-check-body" style="font-size: 10.5px; color: #cbd5e1;">
+                  <div>• Độ trễ mạng: <b style="color:#10b981;">14 ms</b> (&lt; 25ms)</div>
+                  <div>• Cường độ RSRP: <b>-78 dBm</b> (Sóng ổn định)</div>
+                </div>
+              </div>
+
+              <div class="clearance-check-card pass">
+                <div class="clearance-check-head">
+                  <span style="font-size: 11.5px; font-weight: 700; color: #fff;">🛰️ Định Vị Vệ Tinh GNSS:</span>
+                  <span class="badge ok">ĐẠT (PDOP 1.3)</span>
+                </div>
+                <div class="clearance-check-body" style="font-size: 10.5px; color: #cbd5e1;">
+                  <div>• Độ chính xác PDOP: <b style="color:#10b981;">1.32</b> (&lt; 2.0)</div>
+                  <div>• Khóa vệ tinh: <b>18 vệ tinh</b> (GPS/Galileo/BDS)</div>
+                </div>
+              </div>
+
+              <div class="clearance-check-card pass">
+                <div class="clearance-check-head">
+                  <span style="font-size: 11.5px; font-weight: 700; color: #fff;">🌤️ Khí Tượng Hành Lang:</span>
+                  <span class="badge ok">ĐẠT (VMC)</span>
+                </div>
+                <div class="clearance-check-body" style="font-size: 10.5px; color: #cbd5e1;">
+                  <div>• Tốc độ gió: <b style="color:#10b981;">3.4 m/s</b> (&lt; 12m/s)</div>
+                  <div>• Tầm nhìn khí tượng: <b>&gt; 10 km</b></div>
+                </div>
+              </div>
+
+              <div class="clearance-check-card pass">
+                <div class="clearance-check-head">
+                  <span style="font-size: 11.5px; font-weight: 700; color: #fff;">🛡️ Quản Lưu Phân Cách 4D:</span>
+                  <span class="badge ok">AN TOÀN</span>
+                </div>
+                <div class="clearance-check-body" style="font-size: 10.5px; color: #cbd5e1;">
+                  <div>• Xung đột đường bay: <b style="color:#10b981;">0 xung đột</b></div>
+                  <div>• Khe thời gian cất cánh: <b>Slot #01 ngay lập tức</b></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div style="display: flex; justify-content: space-between; gap: 8px;">
+            <button class="btn small" id="btn-ord-back-stage-3">⬅ Quay Lại: AI Routing</button>
+            <button class="btn primary small" id="btn-ord-goto-stage-5" style="background: linear-gradient(135deg, #10b981, #059669); border-color: #10b981; color: #fff; font-weight: 700; padding: 6px 20px;">
+              Tiếp Tục: Cấp Phép & Xuất Kích ➔
+            </button>
+          </div>
+        </div>
+
+        <!-- STAGE 5: Cấp Phép Điện Tử & Kích Hoạt Xuất Kích -->
+        <div id="order-stage-5" class="clearance-stage-content hidden">
+          <div style="background: rgba(15, 23, 42, 0.7); border: 1px solid rgba(245, 158, 11, 0.4); border-radius: 8px; padding: 14px; margin-bottom: 12px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px dashed rgba(245, 158, 11, 0.3); padding-bottom: 10px; margin-bottom: 10px;">
+              <div>
+                <div style="font-size: 14px; font-weight: 800; color: #f59e0b;">
+                  🎖️ GIẤY PHÉP BAY ĐIỆN TỬ & LỆNH ĐIỀU PHỐI XUẤT KÍCH UTM
+                </div>
+                <div style="font-size: 10.5px; color: var(--muted); font-family: var(--mono); margin-top: 2px;">
+                  CỤC TÁC CHIẾN (BQP) ★ CỤC HÀNG KHÔNG VIỆT NAM (CAAV) PHÊ DUYỆT
+                </div>
+              </div>
+              <div style="text-align: right;">
+                <span class="badge ok" style="font-size: 11px;">CHỨNG THỰC SỐ THÀNH CÔNG</span>
+              </div>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 14px; align-items: center;">
+              <div style="font-size: 11.5px; line-height: 1.8;">
+                <div>• Số giấy phép: <b id="ord-cert-permit-no" style="color: #fef08a; font-family: var(--mono);">GP-BQP/2026/HN-9821</b></div>
+                <div>• Số hiệu chuyến bay: <b id="ord-cert-callsign" style="color: var(--drone-cyan); font-family: var(--mono);">VN-DR61</b></div>
+                <div>• Mã Squawk Transponder: <b id="ord-cert-squawk" style="color: #f59e0b; font-family: var(--mono);">7026 (URBAN-VFR)</b></div>
+                <div>• Mã Định Danh ICAO Hex: <b id="ord-cert-icao" style="color: #cbd5e1; font-family: var(--mono);">888A61</b></div>
+                <div>• Dòng Tàu Bay: <b id="ord-cert-model" style="color: #fff;">SkyCourier X4</b></div>
+                <div>• Hành Trình: <b id="ord-cert-route" style="color: #fff;">Hub 02 Cầu Giấy ➔ Keangnam SkyPad</b></div>
+                <div>• Tầng Bay Cấp Phép: <b id="ord-cert-alt" style="color: #a7f3d0;">85m AGL (FL-085)</b></div>
+                <div>• Hàng Hóa: <b id="ord-cert-cargo" style="color: #fff;">🩸 Mẫu máu cấp cứu (1.5 kg)</b></div>
+                <div>• Token Xác Thực: <span id="ord-cert-crypto" style="font-family: var(--mono); font-size: 10px; color: var(--muted);">SHA256:7f48...</span></div>
+              </div>
+
+              <div style="display: flex; flex-direction: column; align-items: center; gap: 8px;">
+                <div class="bqp-seal">
+                  <div class="bqp-seal-outer-circle"></div>
+                  <div class="bqp-seal-inner-circle"></div>
+                  <div class="bqp-seal-text-top">BỘ QUỐC PHÒNG ★ CAAV</div>
+                  <div class="bqp-seal-star">★</div>
+                  <div class="bqp-seal-badge">ĐÃ DUYỆT BAY</div>
+                  <div class="bqp-seal-code" id="ord-seal-code">HN-9821</div>
+                </div>
+                <div style="font-size: 9.5px; font-family: var(--mono); color: var(--muted); text-align: center;">Ký số: Đại tá Trần Hùng Sơn</div>
+              </div>
+            </div>
+          </div>
+
+          <div style="display: flex; justify-content: space-between; gap: 8px;">
+            <button class="btn small" id="btn-ord-back-stage-4">⬅ Xem Lại Thẩm Định</button>
+            <button class="btn btn-launch-glow" id="btn-ord-launch-sortie">
+              🚀 XUẤT KÍCH & TỰ ĐỘNG BÁM SÁT NGAY
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="js/app.js"></script>
+  <script src="js/lab-bridge.js" defer></script>
+</body>
+</html>

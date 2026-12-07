@@ -28,6 +28,8 @@ $('hx-stats').innerHTML = stats.map(([v, l]) => `<div><dt data-count="${typeof v
 const SLIDES = [
   { img: 'shots/lighting-3d.jpg', title: 'Smart Lighting Twin · bản đồ 3D', sub: '1.500 đèn, tủ điện, cảnh báo nhấp nháy theo thời gian thực', href: 'demos/lighting/', url: 'demos/lighting · 3D' },
   { img: 'shots/lighting-field.jpg', title: 'Giao việc & lộ trình cho thợ', sub: 'Gợi ý thợ gần nhất, dẫn đường, check-in tại hiện trường', href: 'demos/lighting/', url: 'demos/lighting · app thợ' },
+  { img: 'shots/drone-zone.jpg', title: 'Drone UTM · vùng cấm bay 3D', sub: 'Phân tầng độ cao, radar, chế áp C-UAS, cấp phép bay', href: 'demos/drone/index.html', url: 'demos/drone' },
+  { img: 'shots/drone-follow.jpg', title: 'Drone giao hàng · bám theo chuyến bay', sub: 'Cảnh báo xung đột, AI tránh va chạm, telemetry từng drone', href: 'demos/drone/index.html', url: 'demos/drone · follow' },
   { img: 'shots/ifc-copilot.jpg', title: 'IFC Copilot · hỏi đáp mô hình BIM', sub: '“Tầng 3 có bao nhiêu cửa chống cháy?” → tô sáng trên 3D', href: 'demos/ifc-copilot/', url: 'demos/ifc-copilot' },
   { img: 'shots/georef.jpg', title: 'Map Scan → GIS · VN-2000', sub: 'Gắn tọa độ bản scan, chồng lớp, số hóa, xuất GeoJSON', href: 'demos/georef/', url: 'demos/georef' },
   { img: 'shots/lighting-ops.jpg', title: 'Kịch bản sự cố: tủ mất pha', sub: 'Gom cảnh báo theo sự cố gốc, luật tự động tạo lệnh khẩn', href: 'demos/lighting/', url: 'demos/lighting · kịch bản' },
