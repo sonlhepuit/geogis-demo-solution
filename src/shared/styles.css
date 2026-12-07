@@ -222,6 +222,7 @@ p { margin: 0 0 1em; }
 }
 .banner p { color: rgba(255, 255, 255, 0.85); margin: 0; }
 .banner .btn-primary { background: #fff; color: #0e2f3d; }
+.banner .btn { white-space: normal; text-align: center; }
 
 /* ---------- Packages ---------- */
 .tiers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
@@ -336,7 +337,8 @@ input[type='checkbox'] { width: auto; accent-color: var(--brand); }
 .mobile-toggle { display: none; }
 
 @media (max-width: 860px) {
-  .app, .app.app-right { grid-template-columns: 1fr; grid-template-rows: 1fr auto; }
+  .app, .app.app-right { grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr auto; }
+  .app .side { min-width: 0; }
   .app .stage { order: 1; }
   .app .side, .app-right .side { order: 2; border: 0; border-top: 1px solid var(--line); max-height: 46dvh; }
   .app.side-collapsed .side { max-height: 52px; overflow: hidden; }
