@@ -187,7 +187,7 @@ function wireEngine() {
     const now = performance.now();
     if (now - lastPanel > 700) {
       lastPanel = now;
-      app.panels.update();
+      app.panels.update(true);
       app.drawer.refresh();
       app.field.refresh();
     }

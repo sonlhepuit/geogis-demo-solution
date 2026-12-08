@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Structural Monitor · GeoGIS Solution Lab</title>
+    <meta name="description" content="Quan trắc công trình BIM + IoT: cảm biến lún, nghiêng, nứt, rung gắn trên mô hình IFC, tô màu cấu kiện theo ngưỡng, biểu đồ 180 ngày, kịch bản thi công liền kề, báo cáo quan trắc." />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23a26bdb'/%3E%3Cpath d='M9 24V9h14v15M13 13h6M13 17h6' fill='none' stroke='white' stroke-width='2'/%3E%3C/svg%3E" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  </head>
+  <body class="app-page lighting shm" data-base="../../" data-solution="shm">
+    <div class="app" id="app">
+      <aside class="side">
+        <div class="side-head">
+          <div class="row between">
+            <h1><span class="tier-pill" style="background: #a26bdb; color: #fff">G</span> Structural Monitor</h1>
+            <button class="icon-btn mobile-toggle" id="collapse" aria-label="Thu gọn bảng">▾</button>
+          </div>
+          <p id="model-info">Đang tải mô hình…</p>
+        </div>
+        <div class="tabs" role="tablist">
+          <button data-tab="overview" role="tab">Tổng quan</button>
+          <button data-tab="sensors" role="tab">Cảm biến <span class="badge" id="badge-al"></span></button>
+          <button data-tab="chart" role="tab">Biểu đồ</button>
+          <button data-tab="scenario" role="tab">Kịch bản</button>
+          <button data-tab="pkg" role="tab">Gói</button>
+        </div>
+        <div class="side-body">
+          <div data-panel="overview" id="p-overview"></div>
+          <div data-panel="sensors" hidden id="p-sensors"></div>
+          <div data-panel="chart" hidden id="p-chart"></div>
+          <div data-panel="scenario" hidden id="p-scenario"></div>
+          <div data-panel="pkg" hidden id="pkg"></div>
+        </div>
+      </aside>
+      <section class="stage">
+        <div id="viewer" style="position: absolute; inset: 0"></div>
+        <div id="labels" class="sensor-labels"></div>
+        <div class="overlay-card map-toolbar" id="toolbar">
+          <div class="clock"><b id="day">--/--</b><span class="small muted" id="day-sub">ngày quan trắc</span></div>
+          <button class="btn btn-ghost btn-sm" id="play" title="Chạy / tạm dừng">▶</button>
+          <div class="seg" id="speed"><button data-speed="0.33">1 ngày/3s</button><button data-speed="2">2 ngày/s</button></div>
+          <input type="range" id="history" min="0" max="180" value="180" aria-label="Tua lịch sử" style="width: 180px" />
+          <span class="tb-sep"></span>
+          <button class="btn btn-ghost btn-sm" id="btn-deform" aria-pressed="false">Biến dạng ×100</button>
+          <button class="btn btn-ghost btn-sm" id="btn-heat" aria-pressed="true">Bản đồ lún</button>
+          <button class="btn btn-ghost btn-sm" id="btn-labels" aria-pressed="true">Nhãn</button>
+          <button class="btn btn-ghost btn-sm" id="btn-fit">Nhìn toàn bộ</button>
+        </div>
+        <div class="feed" id="feed"></div>
+        <div class="loading" id="loading"><div style="text-align: center"><div class="spinner"></div><span id="loading-text">Đang tải bộ đọc IFC (WebAssembly)…</span></div></div>
+        <div class="overlay-card legend" id="legend"></div>
+      </section>
+    </div>
+    <script type="module" src="/src/shm/main.js"></script>
+  </body>
+</html>

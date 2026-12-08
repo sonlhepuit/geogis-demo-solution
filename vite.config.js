@@ -17,6 +17,8 @@ export default defineConfig({
         ifc: resolve(root, 'demos/ifc-copilot/index.html'),
         georef: resolve(root, 'demos/georef/index.html'),
         flood: resolve(root, 'demos/flood/index.html'),
+        trees: resolve(root, 'demos/trees/index.html'),
+        shm: resolve(root, 'demos/shm/index.html'),
       },
     },
   },

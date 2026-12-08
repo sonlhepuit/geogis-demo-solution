@@ -185,6 +185,60 @@ export const SOLUTIONS = [
       ['Tích hợp IOC, bản đồ dẫn đường, biển báo điện tử', 'enterprise'],
     ],
   },
+  {
+    id: 'trees',
+    code: 'F',
+    name: 'Tree Twin',
+    short: 'Cây xanh đô thị & rủi ro bão',
+    href: 'demos/trees/',
+    accent: '#2f9e6b',
+    tags: ['gis', 'iot', 'ai'],
+    shots: ['shots/trees-3d.jpg', 'shots/trees-storm.jpg'],
+    highlights: ['Kiểm kê cây theo tuyến phố: loài, kích thước, sức khỏe', 'Chấm điểm nguy cơ gãy đổ theo từng yếu tố', 'Kế hoạch cắt tỉa trước bão, ước tính số cây đổ giảm được', 'Kịch bản bão: cây đổ chắn đường báo ngay', 'Điều xe thu dọn theo đường còn thông, bản đồ 3D'],
+    problem:
+      'Mỗi mùa bão, hàng nghìn cây đường phố gãy đổ, chắn đường, gây tai nạn. Đơn vị quản lý không biết cây nào nguy hiểm nhất để cắt tỉa trước.',
+    outcome:
+      'Bản đồ cây với điểm nguy cơ từng cây, kế hoạch cắt tỉa ưu tiên trước bão, và điều hành thu dọn cây đổ theo đường còn thông khi bão đến.',
+    audience: 'UBND phường/xã, công ty công viên cây xanh, Sở Xây dựng, khu đô thị, khu công nghiệp, trường học',
+    proof: 'Dùng lại nền tảng quản lý tài sản, lệnh công việc và định tuyến của Smart Lighting và Flood Twin.',
+    features: [
+      ['Kiểm kê cây trên bản đồ 2D/3D: loài, chiều cao, đường kính, tuổi, sức khỏe', 'demo'],
+      ['Điểm nguy cơ gãy đổ theo loài, kích thước, độ nghiêng, sức khỏe, tán, rễ', 'demo'],
+      ['Kế hoạch cắt tỉa trước bão, chi phí, so sánh số cây đổ ước tính', 'demo'],
+      ['Kịch bản bão, cây đổ chắn đường, lệnh thu dọn, điều xe theo đường thông', 'demo'],
+      ['Kiểm kê cây tự động bằng AI từ ảnh đường phố / LiDAR', 'poc'],
+      ['Cảm biến nghiêng thân cây, dữ liệu dự báo bão chính thức', 'poc'],
+      ['App kiểm tra cây ngoài hiện trường, lịch chăm sóc theo mùa', 'enterprise'],
+      ['Cảnh báo người dân, tích hợp IOC và hệ thống cây xanh của thành phố', 'enterprise'],
+    ],
+  },
+  {
+    id: 'shm',
+    code: 'G',
+    name: 'Structural Monitor',
+    short: 'Quan trắc công trình BIM + IoT',
+    href: 'demos/shm/',
+    accent: '#a26bdb',
+    tags: ['bim', 'iot', 'ai'],
+    shots: ['shots/shm-3d.jpg', 'shots/shm-chart.jpg'],
+    highlights: ['Cảm biến lún, nghiêng, nứt, rung gắn trên mô hình IFC', 'Tô màu cấu kiện theo trạng thái ngưỡng trên 3D', 'Biểu đồ theo thời gian, tua lại 180 ngày', 'Kịch bản đào hố móng liền kề, đóng cọc, mùa mưa', 'Biến dạng phóng đại, báo cáo quan trắc CSV'],
+    problem:
+      'Nhà cao tầng, hầm, công trình cạnh hố đào sâu cần theo dõi lún, nghiêng, nứt. Số liệu nằm rải rác trong bảng tính, khó thấy vị trí nào trên công trình đang nguy hiểm.',
+    outcome:
+      'Mỗi cảm biến gắn đúng cấu kiện trên mô hình BIM: thấy ngay cột, sàn, tường nào vượt ngưỡng, xu hướng theo thời gian và báo cáo quan trắc định kỳ.',
+    audience: 'Chủ đầu tư, ban QLDA, tư vấn giám sát, đơn vị quan trắc, quản lý vận hành tòa nhà, dự án metro',
+    proof: 'Dùng lại trình đọc IFC trên trình duyệt của IFC Copilot và bộ cảnh báo theo ngưỡng của nền tảng vận hành.',
+    features: [
+      ['Đặt cảm biến lún, nghiêng, nứt, rung lên cột, sàn, tường của mô hình IFC', 'demo'],
+      ['Tô màu cấu kiện theo ngưỡng cảnh báo / báo động trên 3D', 'demo'],
+      ['Biểu đồ theo thời gian, tua lại lịch sử, kịch bản thi công liền kề', 'demo'],
+      ['Biến dạng phóng đại, xuất báo cáo quan trắc CSV, mở IFC của bạn', 'demo'],
+      ['Kết nối datalogger / cảm biến không dây thật, đo tự động', 'poc'],
+      ['So sánh với mô hình tính toán, ngưỡng theo thiết kế của dự án', 'poc'],
+      ['Báo cáo định kỳ theo mẫu của chủ đầu tư, chữ ký số', 'enterprise'],
+      ['Quan trắc nhiều công trình, cảnh báo SMS/email, phân quyền nhà thầu', 'enterprise'],
+    ],
+  },
 ];
 
 // Solutions in the pipeline: shown on the home page so the catalogue can grow.

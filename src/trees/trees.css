@@ -1,0 +1,3 @@
+.wind-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
+.risk-stack { display: flex; height: 14px; border-radius: 7px; overflow: hidden; background: var(--surface-2); }
+.risk-stack span { display: block; height: 100%; transition: width 0.4s; }

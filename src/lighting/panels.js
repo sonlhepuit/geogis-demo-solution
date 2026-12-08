@@ -1,4 +1,4 @@
-import { esc, fmt, toast, lockedButton } from '../shared/layout.js';
+import { esc, fmt, toast, lockedButton, interactionGuard } from '../shared/layout.js';
 import { openContact } from '../shared/contact.js';
 import { distanceM } from '../shared/map.js';
 import {
@@ -694,8 +694,10 @@ export function createPanels(app) {
     const pend = e.workOrders.filter((w) => w.status === 'pending_approval' || w.status === 'new').length;
     $('badge-wo').textContent = pend || '';
   }
-  function update() {
+  const busy = interactionGuard(document.querySelector('.side'));
+  function update(fromTimer = false) {
     badges();
+    if (fromTimer && busy()) return;
     if (visible('overview')) updateOverview();
     if (visible('manage')) {
       scopeCard();

@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Tree Twin · GeoGIS Solution Lab</title>
+    <meta name="description" content="Quản lý cây xanh đô thị và rủi ro bão: kiểm kê cây theo tuyến phố, chấm điểm nguy cơ gãy đổ, kế hoạch cắt tỉa trước bão, kịch bản bão, thu dọn cây đổ theo đường thông." />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232f9e6b'/%3E%3Ccircle cx='16' cy='13' r='7' fill='white'/%3E%3Crect x='14.5' y='17' width='3' height='9' fill='white'/%3E%3C/svg%3E" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  </head>
+  <body class="app-page lighting trees" data-base="../../" data-solution="trees">
+    <div class="app" id="app">
+      <aside class="side">
+        <div class="side-head">
+          <div class="row between">
+            <h1><span class="tier-pill" style="background: #2f9e6b; color: #fff">F</span> Tree Twin</h1>
+            <button class="icon-btn mobile-toggle" id="collapse" aria-label="Thu gọn bảng">▾</button>
+          </div>
+          <p id="site-sub">Cây xanh đô thị & rủi ro bão, khu Hoàn Kiếm. Vị trí cây sinh dọc đường phố OSM, thông tin cây và bão là mô phỏng.</p>
+        </div>
+        <div class="tabs" role="tablist">
+          <button data-tab="overview" role="tab">Tổng quan</button>
+          <button data-tab="risk" role="tab">Cây nguy cơ</button>
+          <button data-tab="storm" role="tab">Bão</button>
+          <button data-tab="jobs" role="tab">Công việc <span class="badge" id="badge-jobs"></span></button>
+          <button data-tab="pkg" role="tab">Gói</button>
+        </div>
+        <div class="side-body">
+          <div data-panel="overview" id="p-overview"></div>
+          <div data-panel="risk" hidden id="p-risk"></div>
+          <div data-panel="storm" hidden id="p-storm"></div>
+          <div data-panel="jobs" hidden id="p-jobs"></div>
+          <div data-panel="pkg" hidden id="pkg"></div>
+        </div>
+      </aside>
+      <section class="stage">
+        <div id="map" style="position: absolute; inset: 0"></div>
+        <canvas id="wind" class="wind-canvas" aria-hidden="true"></canvas>
+        <div class="overlay-card map-toolbar" id="toolbar">
+          <div class="clock"><b id="clock">--:--</b><span class="small muted">mô phỏng</span></div>
+          <button class="btn btn-ghost btn-sm" id="play" title="Tạm dừng / chạy">⏸</button>
+          <div class="seg" id="speed">
+            <button data-speed="30">×30</button>
+            <button data-speed="60">×60</button>
+            <button data-speed="180">×180</button>
+          </div>
+          <span class="rain-now" id="wind-now">💨 cấp 3</span>
+          <span class="tb-sep"></span>
+          <div class="seg" id="colorby">
+            <button data-c="risk" aria-pressed="true">Theo nguy cơ</button>
+            <button data-c="species">Theo loài</button>
+          </div>
+          <button class="btn btn-ghost btn-sm" id="btn-3d" aria-pressed="false">3D</button>
+        </div>
+        <div class="feed" id="feed"></div>
+        <div class="loading" id="loading"><div style="text-align: center"><div class="spinner"></div><span id="loading-text">Đang kiểm kê cây theo tuyến phố…</span></div></div>
+        <div class="overlay-card legend" id="legend"></div>
+      </section>
+    </div>
+    <script type="module" src="/src/trees/main.js"></script>
+  </body>
+</html>

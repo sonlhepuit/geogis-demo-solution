@@ -166,3 +166,16 @@ export function wireTabs(root) {
   show(buttons[0]?.dataset.tab);
   return show;
 }
+
+// Live panels re-render on a timer. Pause while the user is pressing a button or using a
+// form control inside `root`, so clicks land and open dropdowns are not reset.
+export function interactionGuard(root) {
+  let last = 0;
+  root.addEventListener('pointerdown', () => (last = performance.now()), true);
+  root.addEventListener('keydown', () => (last = performance.now()), true);
+  return () => {
+    if (performance.now() - last < 900) return true;
+    const a = document.activeElement;
+    return !!a && root.contains(a) && ['SELECT', 'INPUT', 'TEXTAREA'].includes(a.tagName);
+  };
+}

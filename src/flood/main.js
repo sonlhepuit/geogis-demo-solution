@@ -1,7 +1,7 @@
 import '../shared/styles.css';
 import '../lighting/lighting.css';
 import './flood.css';
-import { mountChrome, packagePanelHTML, wireTabs, toast, esc, fmt, lockedButton } from '../shared/layout.js';
+import { mountChrome, packagePanelHTML, wireTabs, toast, esc, fmt, lockedButton, interactionGuard } from '../shared/layout.js';
 import { createMap, whenIdle, STYLES, maplibregl, distanceM } from '../shared/map.js';
 import { buildRouter } from '../lighting/routing.js';
 import { loadDEM, quantiles, DEM_URL } from './dem.js';
@@ -562,7 +562,7 @@ function wireModel() {
     const now = performance.now();
     if (now - last > 600) {
       last = now;
-      updatePanels();
+      updatePanels(true);
     }
   });
   m.on('alarm', (a) => pushFeed(a));
@@ -588,8 +588,9 @@ function pushFeed(a) {
 
 const visible = (id) => !document.querySelector(`[data-panel="${id}"]`).hidden;
 const LOGC = { alarm: '#ff8c42', clear: '#2f9e6b', rule: '#c56cf0', dispatch: '#22c3e6', close: '#ff3b3b', scenario: '#7fb6ff', control: '#1e88e5', info: '#8e9aab' };
-function updatePanels() {
-  if (!m) return;
+const busy = interactionGuard(document.querySelector('.side'));
+function updatePanels(fromTimer = false) {
+  if (!m || (fromTimer && busy())) return;
   const st = m.stats();
   $('badge-hot').textContent = st.hotspots || '';
   if (visible('overview')) {

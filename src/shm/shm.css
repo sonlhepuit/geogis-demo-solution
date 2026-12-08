@@ -1,0 +1,6 @@
+.sensor-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 3; }
+.slabel { position: absolute; left: 0; top: 0; margin: -30px 0 0 10px; pointer-events: auto; cursor: pointer; white-space: nowrap; font: 700 11px var(--font); padding: 2px 7px; border-radius: 999px; background: rgba(6, 17, 28, 0.82); color: #fff; border: 1.5px solid #2f9e6b; }
+.slabel.st1 { border-color: #ff8c42; }
+.slabel.st2 { border-color: #ff3b3b; background: rgba(120, 16, 16, 0.9); }
+.slabel.sel { outline: 2px solid #fff; }
+.shm .map-toolbar input[type='range'] { accent-color: #a26bdb; }

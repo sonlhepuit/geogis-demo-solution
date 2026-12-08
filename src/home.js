@@ -28,6 +28,8 @@ $('hx-stats').innerHTML = stats.map(([v, l]) => `<div><dt data-count="${typeof v
 const SLIDES = [
   { img: 'shots/lighting-3d.jpg', title: 'Smart Lighting Twin · bản đồ 3D', sub: '1.500 đèn, tủ điện, cảnh báo nhấp nháy theo thời gian thực', href: 'demos/lighting/', url: 'demos/lighting · 3D' },
   { img: 'shots/lighting-field.jpg', title: 'Giao việc & lộ trình cho thợ', sub: 'Gợi ý thợ gần nhất, dẫn đường, check-in tại hiện trường', href: 'demos/lighting/', url: 'demos/lighting · app thợ' },
+  { img: 'shots/trees-3d.jpg', title: 'Tree Twin · cây xanh trong bão cấp 11', sub: 'Nguy cơ gãy đổ từng cây, cây đổ chắn đường báo ngay', href: 'demos/trees/', url: 'demos/trees · 3D' },
+  { img: 'shots/shm-chart.jpg', title: 'Structural Monitor · BIM + IoT', sub: 'Cột phía Nam vượt ngưỡng lún khi hố móng liền kề đào sâu', href: 'demos/shm/', url: 'demos/shm' },
   { img: 'shots/flood-3d.jpg', title: 'Flood Twin · ngập đô thị 3D', sub: 'Mưa 85 mm/h: nước dâng theo địa hình, đường ngập theo mức', href: 'demos/flood/', url: 'demos/flood · 3D' },
   { img: 'shots/drone-zone.jpg', title: 'Drone UTM · vùng cấm bay 3D', sub: 'Phân tầng độ cao, radar, chế áp C-UAS, cấp phép bay', href: 'demos/drone/index.html', url: 'demos/drone' },
   { img: 'shots/drone-follow.jpg', title: 'Drone giao hàng · bám theo chuyến bay', sub: 'Cảnh báo xung đột, AI tránh va chạm, telemetry từng drone', href: 'demos/drone/index.html', url: 'demos/drone · follow' },
