@@ -102,3 +102,4 @@
   .phone { left: 50%; transform: translateX(-50%); right: auto; bottom: 10px; }
   .legend { display: none; }
 }
+.rank-dot { flex: none; width: 24px; height: 24px; border-radius: 50%; background: #00b8a9; color: #fff; font-weight: 800; font-size: 12px; display: grid; place-items: center; }

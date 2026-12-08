@@ -19,6 +19,8 @@ export default defineConfig({
         flood: resolve(root, 'demos/flood/index.html'),
         trees: resolve(root, 'demos/trees/index.html'),
         shm: resolve(root, 'demos/shm/index.html'),
+        ev: resolve(root, 'demos/ev/index.html'),
+        kcn: resolve(root, 'demos/kcn/index.html'),
       },
     },
   },

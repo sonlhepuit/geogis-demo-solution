@@ -239,6 +239,59 @@ export const SOLUTIONS = [
       ['Quan trắc nhiều công trình, cảnh báo SMS/email, phân quyền nhà thầu', 'enterprise'],
     ],
   },
+  {
+    id: 'ev',
+    code: 'H',
+    name: 'EV Site Planner',
+    short: 'Chọn vị trí trạm sạc xe điện',
+    href: 'demos/ev/',
+    accent: '#00b8a9',
+    tags: ['gis', 'ai'],
+    shots: ['shots/ev-demand.jpg', 'shots/ev-iso.jpg'],
+    highlights: ['Bản đồ nhu cầu sạc từ hàng chục nghìn điểm dịch vụ', 'Vùng tiếp cận 5/10/15 phút lái xe trên mạng đường thật', 'Chấm điểm vị trí: nhu cầu, cạnh tranh, lưới điện, loại địa điểm', 'Thuật toán phủ tối đa chọn N trạm tốt nhất', 'Ước tính lượt sạc, doanh thu, thời gian hoàn vốn'],
+    problem:
+      'Xe điện tăng nhanh nhưng đặt trạm sạc sai chỗ thì vắng khách, còn chỗ cần lại không có. Nhà đầu tư thiếu công cụ định lượng để chọn vị trí.',
+    outcome:
+      'Bản đồ nhu cầu, vùng phủ theo thời gian lái xe, danh sách vị trí được chấm điểm và tối ưu, kèm ước tính hiệu quả tài chính cho từng trạm.',
+    audience: 'Nhà đầu tư trạm sạc, chuỗi bán lẻ / bãi đỗ / cây xăng, hãng xe, điện lực, sở quy hoạch',
+    proof: 'Phân tích không gian trên dữ liệu mở OSM; dùng lại bộ định tuyến trên mạng đường của nền tảng vận hành.',
+    features: [
+      ['Bản đồ nhu cầu từ điểm dịch vụ OSM trên lưới lục giác, 2D/3D', 'demo'],
+      ['Vùng tiếp cận 5/10/15 phút lái xe tại bất kỳ điểm nào', 'demo'],
+      ['Chấm điểm ứng viên, trọng số điều chỉnh được, tối ưu phủ tối đa', 'demo'],
+      ['Kịch bản tỷ lệ xe điện, tài chính từng trạm, xuất CSV', 'demo'],
+      ['Dữ liệu đăng ký xe, lưu lượng giao thông, viễn thông, công suất lưới thật', 'poc'],
+      ['Mô hình AI dự báo nhu cầu theo giờ, học từ dữ liệu vận hành trạm', 'poc'],
+      ['Nền tảng quản lý mạng lưới trạm sạc, giá động, OCPP', 'enterprise'],
+    ],
+  },
+  {
+    id: 'kcn',
+    code: 'I',
+    name: 'Industrial Park Twin',
+    short: 'Khu công nghiệp số (GIS + Odoo)',
+    href: 'demos/kcn/',
+    accent: '#e8743b',
+    tags: ['gis', 'erp', 'iot'],
+    shots: ['shots/kcn-3d.jpg', 'shots/kcn-crm.jpg'],
+    highlights: ['Bản đồ lô đất theo trạng thái thuê, ngành, công suất điện', 'Tìm lô phù hợp yêu cầu nhà đầu tư trong vài giây', 'Quy trình nhà đầu tư 5 bước, đồng bộ Odoo CRM', 'Quan trắc nước thải tự động, truy vết nguồn xả', '3D nhà xưởng, hạ tầng điện và thu gom nước thải'],
+    problem:
+      'Chủ đầu tư khu công nghiệp quản lý lô đất, nhà đầu tư, hạ tầng và môi trường trên nhiều file và phần mềm rời rạc; trả lời một yêu cầu thuê đất mất nhiều ngày.',
+    outcome:
+      'Một bản đồ duy nhất cho lô đất, doanh nghiệp, hạ tầng và môi trường; tìm lô phù hợp ngay, theo dõi cơ hội đến khi ký hợp đồng, đồng bộ Odoo.',
+    audience: 'Chủ đầu tư và ban quản lý khu công nghiệp, cụm công nghiệp, khu kinh tế, khu logistics',
+    proof: 'Kết hợp năng lực GIS và Odoo (công ty là Odoo Partner) của đội.',
+    features: [
+      ['Bản đồ lô đất 2D/3D: trạng thái thuê, ngành nghề, công suất điện, nước', 'demo'],
+      ['Lọc và gợi ý lô phù hợp yêu cầu nhà đầu tư, xuất CSV', 'demo'],
+      ['Quy trình nhà đầu tư 5 bước, nhật ký đồng bộ Odoo CRM (mô phỏng)', 'demo'],
+      ['Quan trắc nước thải tập trung, cảnh báo vượt giới hạn, truy vết nguồn xả', 'demo'],
+      ['Kết nối Odoo thật: CRM, hợp đồng thuê, hóa đơn phí hạ tầng', 'poc'],
+      ['Nạp quy hoạch chi tiết, bản vẽ CAD, hồ sơ pháp lý từng lô', 'poc'],
+      ['Trạm quan trắc tự động truyền số liệu cơ quan quản lý, báo cáo môi trường', 'enterprise'],
+      ['Cổng nhà đầu tư trực tuyến, đa ngôn ngữ', 'enterprise'],
+    ],
+  },
 ];
 
 // Solutions in the pipeline: shown on the home page so the catalogue can grow.

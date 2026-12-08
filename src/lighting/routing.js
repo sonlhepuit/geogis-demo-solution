@@ -253,7 +253,42 @@ export function buildRouter(map, bbox, pad = 0.004) {
     return { order: order.slice(1).map((i) => i - 1), length: len(order) };
   }
 
-  return { route, tour, nearestNode, nodeCount: nodes.length, nodeAt: (i) => nodes[i] };
+  // Single-source road distances up to maxD metres (for drive-time catchments / isochrones).
+  function reach(from, maxD) {
+    const src = nearestNode(from);
+    const dist = new Map();
+    if (src < 0) return { dist, src };
+    const heap = [[0, src]];
+    dist.set(src, 0);
+    while (heap.length) {
+      const [d, u] = pop(heap);
+      if (d > (dist.get(u) ?? Infinity)) continue;
+      for (const [v, w] of adj[u]) {
+        const nd = d + w;
+        if (nd > maxD) continue;
+        if (nd < (dist.get(v) ?? Infinity)) {
+          dist.set(v, nd);
+          push(heap, [nd, v]);
+        }
+      }
+    }
+    return { dist, src };
+  }
+  // Road edges inside a catchment, each tagged with the farther end's distance.
+  function reachEdges(dist) {
+    const out = [];
+    for (const [u, du] of dist) {
+      for (const [v] of adj[u]) {
+        if (v < u) continue;
+        const dv = dist.get(v);
+        if (dv === undefined) continue;
+        out.push({ a: nodes[u], b: nodes[v], d: Math.max(du, dv) });
+      }
+    }
+    return out;
+  }
+
+  return { route, tour, nearestNode, reach, reachEdges, nodeCount: nodes.length, nodeAt: (i) => nodes[i] };
 }
 
 function push(h, x) {

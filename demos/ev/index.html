@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>EV Site Planner · GeoGIS Solution Lab</title>
+    <meta name="description" content="Chọn vị trí trạm sạc xe điện: bản đồ nhu cầu từ dữ liệu điểm dịch vụ, vùng phủ theo thời gian lái xe, xếp hạng và tối ưu vị trí, ước tính hiệu quả tài chính." />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2300b8a9'/%3E%3Cpath d='M18 5l-8 13h6l-2 9 8-13h-6z' fill='white'/%3E%3C/svg%3E" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  </head>
+  <body class="app-page lighting ev" data-base="../../" data-solution="ev">
+    <div class="app" id="app">
+      <aside class="side">
+        <div class="side-head">
+          <div class="row between">
+            <h1><span class="tier-pill" style="background: #00b8a9; color: #fff">H</span> EV Site Planner</h1>
+            <button class="icon-btn mobile-toggle" id="collapse" aria-label="Thu gọn bảng">▾</button>
+          </div>
+          <p id="site-sub">Chọn vị trí trạm sạc xe điện cho nội đô Hà Nội từ dữ liệu điểm dịch vụ OpenStreetMap.</p>
+        </div>
+        <div class="tabs" role="tablist">
+          <button data-tab="plan" role="tab">Kế hoạch</button>
+          <button data-tab="sites" role="tab">Vị trí đề xuất</button>
+          <button data-tab="finance" role="tab">Tài chính</button>
+          <button data-tab="pkg" role="tab">Gói</button>
+        </div>
+        <div class="side-body">
+          <div data-panel="plan" id="p-plan"></div>
+          <div data-panel="sites" hidden id="p-sites"></div>
+          <div data-panel="finance" hidden id="p-finance"></div>
+          <div data-panel="pkg" hidden id="pkg"></div>
+        </div>
+      </aside>
+      <section class="stage">
+        <div id="map" style="position: absolute; inset: 0"></div>
+        <div class="overlay-card map-toolbar" id="toolbar">
+          <div class="seg" id="layer">
+            <button data-l="demand" aria-pressed="true">Nhu cầu</button>
+            <button data-l="coverage">Vùng phủ</button>
+            <button data-l="none">Ẩn lưới</button>
+          </div>
+          <span class="tb-sep"></span>
+          <button class="btn btn-ghost btn-sm" id="btn-cand" aria-pressed="true">Điểm ứng viên</button>
+          <button class="btn btn-ghost btn-sm" id="btn-iso">⏱ Vùng tiếp cận tại điểm bấm</button>
+          <button class="btn btn-ghost btn-sm" id="btn-3d" aria-pressed="false">3D</button>
+        </div>
+        <div class="draw-hint overlay-card" id="draw-hint" hidden></div>
+        <div class="loading" id="loading"><div style="text-align: center"><div class="spinner"></div><span id="loading-text">Đang quét điểm dịch vụ trên bản đồ…</span></div></div>
+        <div class="overlay-card legend" id="legend"></div>
+      </section>
+    </div>
+    <script type="module" src="/src/ev/main.js"></script>
+  </body>
+</html>

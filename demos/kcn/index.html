@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Industrial Park Twin · GeoGIS Solution Lab</title>
+    <meta name="description" content="Khu công nghiệp số: bản đồ lô đất theo trạng thái cho thuê, hạ tầng điện nước, quan trắc nước thải, truy vết nguồn xả, quy trình nhà đầu tư đồng bộ Odoo CRM." />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23e8743b'/%3E%3Cpath d='M6 25V14l6 4v-4l6 4v-4l6 4V9h2v16z' fill='white'/%3E%3C/svg%3E" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  </head>
+  <body class="app-page lighting kcn" data-base="../../" data-solution="kcn">
+    <div class="app" id="app">
+      <aside class="side">
+        <div class="side-head">
+          <div class="row between">
+            <h1><span class="tier-pill" style="background: #e8743b; color: #fff">I</span> Industrial Park Twin</h1>
+            <button class="icon-btn mobile-toggle" id="collapse" aria-label="Thu gọn bảng">▾</button>
+          </div>
+          <p id="site-sub">Khu công nghiệp số: lô đất, hạ tầng, môi trường và nhà đầu tư trên một bản đồ, đồng bộ Odoo CRM.</p>
+        </div>
+        <div class="tabs" role="tablist">
+          <button data-tab="overview" role="tab">Tổng quan</button>
+          <button data-tab="lots" role="tab">Lô đất</button>
+          <button data-tab="crm" role="tab">Nhà đầu tư</button>
+          <button data-tab="env" role="tab">Môi trường <span class="badge" id="badge-env"></span></button>
+          <button data-tab="pkg" role="tab">Gói</button>
+        </div>
+        <div class="side-body">
+          <div data-panel="overview" id="p-overview"></div>
+          <div data-panel="lots" hidden id="p-lots"></div>
+          <div data-panel="crm" hidden id="p-crm"></div>
+          <div data-panel="env" hidden id="p-env"></div>
+          <div data-panel="pkg" hidden id="pkg"></div>
+        </div>
+      </aside>
+      <section class="stage">
+        <div id="map" style="position: absolute; inset: 0"></div>
+        <div class="overlay-card map-toolbar" id="toolbar">
+          <div class="seg" id="colorby">
+            <button data-c="status" aria-pressed="true">Trạng thái thuê</button>
+            <button data-c="sector">Ngành nghề</button>
+            <button data-c="power">Công suất điện</button>
+          </div>
+          <span class="tb-sep"></span>
+          <button class="btn btn-ghost btn-sm" id="btn-infra" aria-pressed="true">Hạ tầng</button>
+          <button class="btn btn-ghost btn-sm" id="btn-3d" aria-pressed="false">3D nhà xưởng</button>
+        </div>
+        <div class="feed" id="feed"></div>
+        <div class="loading" id="loading"><div style="text-align: center"><div class="spinner"></div><span id="loading-text">Đang dựng bản đồ lô đất…</span></div></div>
+        <div class="overlay-card legend" id="legend"></div>
+      </section>
+    </div>
+    <script type="module" src="/src/kcn/main.js"></script>
+  </body>
+</html>
