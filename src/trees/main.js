@@ -6,6 +6,7 @@ import { mountChrome, packagePanelHTML, wireTabs, toast, esc, fmt, lockedButton,
 import { createMap, whenIdle, STYLES, maplibregl, distanceM } from '../shared/map.js';
 import { buildRouter } from '../lighting/routing.js';
 import { TreeModel, generateTrees, SPECIES, HEALTH, RISK, riskLevel, BEAUFORT, hhmm } from './model.js';
+import { createTreeLayer, NATURAL } from './tree3d.js';
 
 mountChrome({ active: 'trees' });
 const $ = (id) => document.getElementById(id);
@@ -17,6 +18,9 @@ const map = createMap('map', { style: STYLES.dark, bounds: BBOX, fitBoundsOption
 const fc = (features) => ({ type: 'FeatureCollection', features });
 let m;
 let colorBy = 'risk';
+let tree3d = null;
+const MODEL_ZOOM = 15;
+const WIND_DIR = Math.atan2(0.45, -1); // same direction as the wind streaks on screen
 const PRUNE_COST = 1800000; // đ / cây lớn, đơn giá giả định
 
 map.on('load', async () => {
@@ -93,31 +97,21 @@ function makeNamer() {
 
 // ---------- layers ----------
 const crewMarkers = new Map();
-function octagon([x, y], rM) {
-  const kx = 1 / (111320 * Math.cos((y * Math.PI) / 180));
-  const ky = 1 / 110540;
-  const ring = [];
-  for (let i = 0; i <= 8; i++) {
-    const a = (i / 8) * Math.PI * 2;
-    ring.push([x + Math.cos(a) * rM * kx, y + Math.sin(a) * rM * ky]);
-  }
-  return [ring];
-}
 function installLayers(depot) {
   const pts = fc(m.trees.map((t) => ({ type: 'Feature', id: t.id, geometry: { type: 'Point', coordinates: t.coord }, properties: { id: t.id, sp: t.species, h: t.height } })));
   map.addSource('trees', { type: 'geojson', data: pts, promoteId: 'id' });
-  map.addSource('crowns', { type: 'geojson', data: fc(m.trees.map((t) => ({ type: 'Feature', id: t.id, properties: { id: t.id, sp: t.species, h: t.height, base: t.height * 0.42 }, geometry: { type: 'Polygon', coordinates: octagon(t.coord, Math.max(1.8, t.height * 0.21)) } }))), promoteId: 'id' });
-  map.addSource('trunks', { type: 'geojson', data: fc(m.trees.map((t) => ({ type: 'Feature', id: t.id, properties: { id: t.id, h: t.height * 0.45 }, geometry: { type: 'Polygon', coordinates: octagon(t.coord, Math.max(0.25, t.dbh / 200)) } }))), promoteId: 'id' });
   map.addSource('crew-route', { type: 'geojson', data: fc([]) });
   map.addLayer({
     id: 'bldg-3d', type: 'fill-extrusion', source: 'openmaptiles', 'source-layer': 'building', minzoom: 14, layout: { visibility: 'none' },
     paint: { 'fill-extrusion-color': '#2a3547', 'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 10], 'fill-extrusion-opacity': 0.8 },
   });
   const fallen = ['boolean', ['feature-state', 'fallen'], false];
-  map.addLayer({ id: 'trunk-3d', type: 'fill-extrusion', source: 'trunks', layout: { visibility: 'none' }, paint: { 'fill-extrusion-color': '#6b4a2b', 'fill-extrusion-height': ['case', fallen, 0.3, ['get', 'h']] } });
-  map.addLayer({ id: 'crown-3d', type: 'fill-extrusion', source: 'crowns', layout: { visibility: 'none' }, paint: { 'fill-extrusion-color': colorExpr(), 'fill-extrusion-base': ['case', fallen, 0, ['get', 'base']], 'fill-extrusion-height': ['case', fallen, 1.2, ['get', 'h']], 'fill-extrusion-opacity': 0.92 } });
+  tree3d = createTreeLayer(map, m.trees, { minZoom: MODEL_ZOOM });
+  map.addLayer(tree3d.layer);
+  window.__trees.tree3d = tree3d;
+  tree3d.setColor(treeColor);
   map.addLayer({
-    id: 'tree-pt', type: 'circle', source: 'trees',
+    id: 'tree-pt', type: 'circle', source: 'trees', maxzoom: MODEL_ZOOM,
     paint: {
       'circle-color': colorExpr(),
       'circle-radius': ['interpolate', ['linear'], ['zoom'], 14, ['*', ['get', 'h'], 0.12], 18, ['*', ['get', 'h'], 0.55]],
@@ -136,8 +130,16 @@ function installLayers(depot) {
   el.title = 'Xí nghiệp cây xanh (mô phỏng)';
   new maplibregl.Marker({ element: el }).setLngLat(depot).addTo(map);
   map.on('click', 'tree-pt', (e) => e.features?.[0] && treePopup(e.features[0].properties.id));
-  map.on('click', 'crown-3d', (e) => e.features?.[0] && treePopup(e.features[0].id));
-  for (const id of ['tree-pt', 'crown-3d']) {
+  map.on('click', (e) => {
+    if (map.getZoom() < MODEL_ZOOM) return;
+    const t = tree3d.pick(e.point);
+    if (t) treePopup(t.id);
+  });
+  map.on('mousemove', (e) => {
+    if (map.getZoom() < MODEL_ZOOM) return;
+    map.getCanvas().style.cursor = tree3d.pick(e.point) ? 'pointer' : '';
+  });
+  for (const id of ['tree-pt']) {
     map.on('mouseenter', id, () => (map.getCanvas().style.cursor = 'pointer'));
     map.on('mouseleave', id, () => (map.getCanvas().style.cursor = ''));
   }
@@ -158,22 +160,37 @@ function installLayers(depot) {
   initWind();
 }
 function colorExpr() {
+  if (colorBy === 'natural') return ['match', ['get', 'sp'], ...Object.entries(NATURAL).flatMap(([k, c]) => [k, c]), '#4c9d58'];
   if (colorBy === 'species') return ['match', ['get', 'sp'], ...Object.entries(SPECIES).flatMap(([k, s]) => [k, s.color]), '#4c9d58'];
   const lv = ['coalesce', ['feature-state', 'risk'], 0];
   return ['match', lv, 0, RISK[0].color, 1, RISK[1].color, 2, RISK[2].color, RISK[3].color];
+}
+// Crown colour of the 3D trees: risk colours keep a little of the natural green.
+const mix = (a, b, f) => {
+  const pa = [1, 3, 5].map((i) => parseInt(a.slice(i, i + 2), 16));
+  const pb = [1, 3, 5].map((i) => parseInt(b.slice(i, i + 2), 16));
+  return `#${pa.map((v, i) => Math.round(v + (pb[i] - v) * f).toString(16).padStart(2, '0')).join('')}`;
+};
+function treeColor(t) {
+  if (colorBy === 'natural') return NATURAL[t.species];
+  if (colorBy === 'species') return SPECIES[t.species].color;
+  return mix(RISK[riskLevel(t.risk)].color, NATURAL[t.species], 0.18);
 }
 // species palette for the legend/colour mode uses distinct hues
 const SPECIES_COLORS = ['#7bd389', '#f2c14e', '#ff7ab6', '#7fb6ff', '#2f9e6b', '#c56cf0', '#ffb86b', '#9be15d', '#4fd1c5', '#ff6b6b'];
 Object.keys(SPECIES).forEach((k, i) => (SPECIES[k].color = SPECIES_COLORS[i % SPECIES_COLORS.length]));
 
 function pushStates(all = false) {
+  let changed = all;
   for (const t of m.trees) {
     const st = { risk: riskLevel(t.risk), fallen: !!t.fallen, pruned: t.pruned };
     const sig = `${st.risk}${st.fallen}${st.pruned}`;
     if (!all && sig === t.sig) continue;
     t.sig = sig;
-    for (const src of ['trees', 'crowns', 'trunks']) map.setFeatureState({ source: src, id: t.id }, st);
+    changed = true;
+    map.setFeatureState({ source: 'trees', id: t.id }, st);
   }
+  if (changed && tree3d) tree3d.update();
   map.getSource('fallen').setData(fc(m.trees.filter((t) => t.fallen).map((t) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: t.coord }, properties: { blocking: t.fallen.blocking, cleared: t.cleared } }))));
   for (const c of m.crews) {
     let mk = crewMarkers.get(c.id);
@@ -218,6 +235,8 @@ function treePopup(id) {
       ${t.history.length ? `<div class="small muted" style="margin-top:6px">${t.history.slice(0, 3).map((h) => `${h.at !== null ? hhmm(h.at) + ' · ' : ''}${esc(h.kind)}: ${esc(h.note)}`).join('<br>')}</div>` : ''}
       <div class="row gap-s wrap" style="margin-top:8px">${!t.fallen && !t.pruned ? '<button class="btn btn-ghost btn-sm" data-t="prune">🪚 Giao cắt tỉa</button>' : ''}${t.fallen && !t.cleared ? '<button class="btn btn-ghost btn-sm" data-t="clear">🚜 Điều xe thu dọn</button>' : ''}</div></div>`)
     .addTo(map);
+  tree3d?.select(t.id);
+  pop.on('close', () => tree3d?.select(null));
   pop.getElement().addEventListener('click', (e) => {
     const b = e.target.closest('[data-t]');
     if (!b) return;
@@ -291,15 +310,14 @@ $('colorby').addEventListener('click', (e) => {
   colorBy = b.dataset.c;
   document.querySelectorAll('#colorby button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
   map.setPaintProperty('tree-pt', 'circle-color', colorExpr());
-  map.setPaintProperty('crown-3d', 'fill-extrusion-color', colorExpr());
+  tree3d?.setColor(treeColor);
   renderLegend();
 });
 $('btn-3d').addEventListener('click', (e) => {
   const on = e.currentTarget.getAttribute('aria-pressed') !== 'true';
   e.currentTarget.setAttribute('aria-pressed', String(on));
-  for (const id of ['bldg-3d', 'trunk-3d', 'crown-3d']) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
-  map.setLayoutProperty('tree-pt', 'visibility', on ? 'none' : 'visible');
-  map.easeTo({ pitch: on ? 60 : 0, bearing: on ? -25 : 0, zoom: on ? Math.max(map.getZoom(), 16.6) : map.getZoom(), duration: 900 });
+  map.setLayoutProperty('bldg-3d', 'visibility', on ? 'visible' : 'none');
+  map.easeTo({ pitch: on ? 62 : 0, bearing: on ? -25 : 0, zoom: on ? Math.max(map.getZoom(), 17) : map.getZoom(), duration: 900 });
 });
 
 // ---------- panels ----------
@@ -409,6 +427,7 @@ function wireModel() {
     const bf = m.windAt();
     $('wind-now').textContent = `💨 cấp ${Math.round(bf)}`;
     $('wind-now').classList.toggle('heavy', bf >= 8);
+    tree3d?.setWind(bf, WIND_DIR);
     pushStates();
     const now = performance.now();
     if (now - last > 700) {
@@ -516,7 +535,9 @@ function updatePanels(fromTimer = false) {
 }
 
 function renderLegend() {
-  if (colorBy === 'species') {
+  if (colorBy === 'natural') {
+    $('legend').innerHTML = `<div class="small" style="font-weight:700;margin-bottom:4px">Màu tự nhiên</div><div class="small muted" style="max-width:200px">Mô hình 3D dựng theo dáng từng loài: xà cừ tán xòe, hoa sữa tán tầng, bàng tán tầng ngang, phượng và điệp tây tán dù.</div>`;
+  } else if (colorBy === 'species') {
     $('legend').innerHTML = `<div class="small" style="font-weight:700;margin-bottom:4px">Loài cây</div>${Object.values(SPECIES).map((s) => `<div class="legend-row"><span class="dot" style="background:${s.color};margin:0"></span>${esc(s.name)}</div>`).join('')}`;
   } else {
     $('legend').innerHTML = `<div class="small" style="font-weight:700;margin-bottom:4px">Nguy cơ gãy đổ (bão cấp 10)</div>${RISK.map((r) => `<div class="legend-row"><span class="dot" style="background:${r.color};margin:0"></span>${r.label}</div>`).join('')}<div class="legend-row"><span class="dot" style="background:transparent;border:2px solid #ff3b3b;margin:0"></span>Cây đổ chắn đường</div><div class="legend-row"><span class="dot" style="background:#4c9d58;outline:2px solid #e8f7f8;margin:0"></span>Đã cắt tỉa</div>`;

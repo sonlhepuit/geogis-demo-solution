@@ -194,7 +194,7 @@ export const SOLUTIONS = [
     accent: '#2f9e6b',
     tags: ['gis', 'iot', 'ai'],
     shots: ['shots/trees-3d.jpg', 'shots/trees-storm.jpg'],
-    highlights: ['Kiểm kê cây theo tuyến phố: loài, kích thước, sức khỏe', 'Chấm điểm nguy cơ gãy đổ theo từng yếu tố', 'Kế hoạch cắt tỉa trước bão, ước tính số cây đổ giảm được', 'Kịch bản bão: cây đổ chắn đường báo ngay', 'Điều xe thu dọn theo đường còn thông, bản đồ 3D'],
+    highlights: ['Kiểm kê cây theo tuyến phố: loài, kích thước, sức khỏe', 'Chấm điểm nguy cơ gãy đổ theo từng yếu tố', 'Kế hoạch cắt tỉa trước bão, ước tính số cây đổ giảm được', 'Kịch bản bão: cây đổ chắn đường báo ngay', 'Mô hình 3D theo dáng từng loài, cây nghiêng theo gió, cây đổ nằm xuống', 'Điều xe thu dọn theo đường còn thông'],
     problem:
       'Mỗi mùa bão, hàng nghìn cây đường phố gãy đổ, chắn đường, gây tai nạn. Đơn vị quản lý không biết cây nào nguy hiểm nhất để cắt tỉa trước.',
     outcome:
