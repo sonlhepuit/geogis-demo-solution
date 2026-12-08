@@ -8,7 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "gen:ifc": "node scripts/generate-sample-ifc.mjs",
-    "test": "node scripts/test-ifc-query.mjs"
+    "test": "node scripts/test-ifc-query.mjs && node scripts/test-odoo.mjs"
   },
   "dependencies": {
     "maplibre-gl": "^6.21.0",

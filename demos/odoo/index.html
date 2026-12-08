@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Odoo AI Copilot · GeoGIS Solution Lab</title>
+    <meta name="description" content="Đọc hóa đơn điện tử XML/PDF thành bút toán: trích xuất, kiểm tra, đối chiếu 3 bên với PO và phiếu nhập, đề xuất hạch toán, đẩy sang Odoo. Hỏi đáp doanh thu, công nợ, tồn kho bằng tiếng Việt." />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%238e5bd6'/%3E%3Cpath d='M9 7h10l5 5v13H9z' fill='white'/%3E%3Cpath d='M12 16h9M12 20h6' stroke='%238e5bd6' stroke-width='2'/%3E%3C/svg%3E" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+  </head>
+  <body class="app-page odoo" data-base="../../" data-solution="odoo">
+    <div class="app" id="app">
+      <aside class="side">
+        <div class="side-head">
+          <div class="row between">
+            <h1><span class="tier-pill" style="background: #8e5bd6; color: #fff">K</span> Odoo AI Copilot</h1>
+            <button class="icon-btn mobile-toggle" id="collapse" aria-label="Thu gọn bảng">▾</button>
+          </div>
+          <p>Hóa đơn → bút toán và hỏi đáp số liệu cho doanh nghiệp dùng Odoo. Công ty, hóa đơn và số liệu là mô phỏng.</p>
+        </div>
+        <div class="tabs" role="tablist">
+          <button data-tab="docs" role="tab">Chứng từ <span class="badge" id="badge-docs"></span></button>
+          <button data-tab="ask" role="tab">Trợ lý số liệu</button>
+          <button data-tab="books" role="tab">Sổ & hiệu quả</button>
+          <button data-tab="pkg" role="tab">Gói</button>
+        </div>
+        <div class="side-body" id="side-body">
+          <div data-panel="docs" id="p-docs"></div>
+          <div data-panel="ask" hidden id="p-ask"></div>
+          <div data-panel="books" hidden id="p-books"></div>
+          <div data-panel="pkg" hidden id="pkg"></div>
+        </div>
+      </aside>
+      <section class="stage">
+        <div id="work" class="work"></div>
+      </section>
+    </div>
+    <script type="module" src="/src/odoo/main.js"></script>
+  </body>
+</html>

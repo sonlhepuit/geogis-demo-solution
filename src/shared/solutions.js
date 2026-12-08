@@ -319,6 +319,33 @@ export const SOLUTIONS = [
       ['Liên thông quản lý văn bản, ký số; báo cáo định kỳ, xếp hạng phường', 'enterprise'],
     ],
   },
+  {
+    id: 'odoo',
+    code: 'K',
+    name: 'Odoo AI Copilot',
+    short: 'Hóa đơn → bút toán, hỏi đáp số liệu',
+    href: 'demos/odoo/',
+    accent: '#8e5bd6',
+    tags: ['erp', 'ai'],
+    shots: ['shots/odoo-invoice.jpg', 'shots/odoo-ask.jpg'],
+    highlights: ['Đọc hóa đơn điện tử XML (TT78) và PDF, trích xuất trường trong vài trăm mili giây', 'Kiểm tra thuế, cộng dòng, số tiền bằng chữ, chặn hóa đơn trùng', 'Đối chiếu 3 bên PO · phiếu nhập · hóa đơn, ngoại lệ có lý do duyệt', 'Đề xuất tài khoản TT200 học từ lịch sử, đẩy bút toán sang Odoo', 'Hỏi doanh thu, công nợ, tồn kho bằng tiếng Việt, kèm truy vấn Odoo'],
+    problem:
+      'Kế toán mất 5–8 phút cho mỗi hóa đơn đầu vào: gõ lại, dò PO, kiểm thuế, chọn tài khoản; sai giá và hóa đơn trùng lọt qua. Lãnh đạo muốn số liệu phải chờ người lập báo cáo.',
+    outcome:
+      'Hóa đơn khớp được ghi sổ tự động, kế toán chỉ xử lý ngoại lệ; mọi người hỏi số liệu bằng tiếng Việt và thấy được truy vấn đứng sau câu trả lời.',
+    audience: 'Doanh nghiệp thương mại, phân phối, sản xuất đang dùng hoặc sắp triển khai Odoo; phòng kế toán, mua hàng, ban giám đốc',
+    proof: 'Đội ngũ là Odoo Partner; demo dùng đúng cấu trúc hóa đơn điện tử Việt Nam và mô hình dữ liệu Odoo (account.move, sale.report, stock.quant).',
+    features: [
+      ['Đọc XML hóa đơn điện tử và PDF có lớp chữ, trích xuất trường kèm độ tin cậy', 'demo'],
+      ['7–10 kiểm tra tự động: MST, thuế, cộng dòng, bằng chữ, trùng, kỳ khóa sổ', 'demo'],
+      ['Đối chiếu 3 bên PO · phiếu nhập · hóa đơn; duyệt ngoại lệ có lý do', 'demo'],
+      ['Bút toán TT200 học từ lịch sử, ghi nhớ khi kế toán sửa; lệnh Odoo mô phỏng', 'demo'],
+      ['Trợ lý số liệu tiếng Việt: doanh thu, lợi nhuận, công nợ, tồn kho, dự báo', 'demo'],
+      ['AI đọc ảnh chụp/bản scan; lấy hóa đơn từ email, cổng hóa đơn điện tử', 'poc'],
+      ['Kết nối Odoo thật, LLM trên dữ liệu thật theo phân quyền', 'poc'],
+      ['Đối soát ngân hàng, báo cáo tự động qua Zalo/email, triển khai Odoo trọn gói', 'enterprise'],
+    ],
+  },
 ];
 
 // Solutions in the pipeline: shown on the home page so the catalogue can grow.
@@ -333,16 +360,6 @@ export const UPCOMING = [
     problem: 'Quản lý tài sản cầu đường, đô thị, công trình ngầm trên một mô hình 3D thống nhất, có dữ liệu cảm biến.',
     href: 'https://gis.bachasoftware.com/',
     icon: 'cube',
-  },
-  {
-    id: 'odoo-ai',
-    name: 'Odoo + AI cho doanh nghiệp',
-    short: 'ERP · xử lý chứng từ · trợ lý số liệu',
-    accent: '#a26bdb',
-    tags: ['erp', 'ai'],
-    status: 'soon',
-    problem: 'Đọc hóa đơn, chứng từ thành bút toán; hỏi đáp số liệu bán hàng, tồn kho bằng ngôn ngữ tự nhiên.',
-    icon: 'erp',
   },
   {
     id: 'sat-change',
