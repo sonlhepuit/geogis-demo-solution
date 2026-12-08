@@ -292,6 +292,33 @@ export const SOLUTIONS = [
       ['Cổng nhà đầu tư trực tuyến, đa ngôn ngữ', 'enterprise'],
     ],
   },
+  {
+    id: 'report',
+    code: 'J',
+    name: 'Field Report Hub',
+    short: 'Phản ánh hiện trường của người dân',
+    href: 'demos/report/',
+    accent: '#ff5a5f',
+    tags: ['gis', 'ai', 'iot'],
+    shots: ['shots/report-ops.jpg', 'shots/report-app.jpg'],
+    highlights: ['Người dân gửi ảnh + vị trí trong 30 giây, theo dõi đến khi xong', 'AI gợi ý lĩnh vực, mức khẩn, đơn vị xử lý ngay khi gõ', 'Phát hiện phản ánh trùng, gộp và nâng ưu tiên', 'Hạn xử lý theo lĩnh vực, quá hạn tự báo lãnh đạo', 'Điểm nóng 90 ngày: đề xuất xử lý triệt để'],
+    problem:
+      'Phường và các đơn vị nhận phản ánh từ nhiều kênh (tổng đài, Zalo, web), chuyển tay qua lại; nhiều người báo cùng một sự việc; khó biết việc nào sắp quá hạn và chỗ nào hỏng đi hỏng lại.',
+    outcome:
+      'Một quy trình duy nhất từ người dân đến đội xử lý: AI phân loại, gộp trùng, chuyển đúng đơn vị, theo dõi hạn xử lý, người dân nhận kết quả và đánh giá.',
+    audience: 'UBND phường/xã, trung tâm điều hành đô thị thông minh, công ty môi trường, chiếu sáng, thoát nước, ban quản lý khu đô thị',
+    proof: 'Dùng chung bộ máy giao việc, định tuyến và app hiện trường của demo Smart Lighting.',
+    features: [
+      ['App người dân: vị trí trên bản đồ, ảnh, mô tả, theo dõi tiến độ, đánh giá', 'demo'],
+      ['AI phân loại văn bản, gợi ý mức khẩn và đơn vị; phát hiện trùng theo vị trí', 'demo'],
+      ['Hàng đợi duyệt, chuyển đơn vị, hạn xử lý theo lĩnh vực, leo thang khi quá hạn', 'demo'],
+      ['Tổ xử lý trên bản đồ, sắp xếp lộ trình, điểm nóng 90 ngày, chế độ công khai', 'demo'],
+      ['AI nhận diện ảnh và giọng nói từ tổng đài', 'poc'],
+      ['Kết nối kênh thật: Zalo OA, tổng đài, cổng dịch vụ công, app di động', 'poc'],
+      ['App cán bộ xử lý: nhận việc, check-in GPS, ảnh trước/sau', 'poc'],
+      ['Liên thông quản lý văn bản, ký số; báo cáo định kỳ, xếp hạng phường', 'enterprise'],
+    ],
+  },
 ];
 
 // Solutions in the pipeline: shown on the home page so the catalogue can grow.

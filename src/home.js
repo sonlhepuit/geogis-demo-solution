@@ -28,6 +28,7 @@ $('hx-stats').innerHTML = stats.map(([v, l]) => `<div><dt data-count="${typeof v
 const SLIDES = [
   { img: 'shots/lighting-3d.jpg', title: 'Smart Lighting Twin · bản đồ 3D', sub: '1.500 đèn, tủ điện, cảnh báo nhấp nháy theo thời gian thực', href: 'demos/lighting/', url: 'demos/lighting · 3D' },
   { img: 'shots/lighting-field.jpg', title: 'Giao việc & lộ trình cho thợ', sub: 'Gợi ý thợ gần nhất, dẫn đường, check-in tại hiện trường', href: 'demos/lighting/', url: 'demos/lighting · app thợ' },
+  { img: 'shots/report-ops.jpg', title: 'Field Report Hub · phản ánh hiện trường', sub: 'AI phân loại, gộp báo trùng, chuyển đơn vị, theo dõi hạn xử lý', href: 'demos/report/', url: 'demos/report' },
   { img: 'shots/ev-demand.jpg', title: 'EV Site Planner · trạm sạc xe điện', sub: 'Nhu cầu từ 12.000 điểm dịch vụ, chọn 8 vị trí phủ 90% nhu cầu', href: 'demos/ev/', url: 'demos/ev · 3D' },
   { img: 'shots/kcn-3d.jpg', title: 'Industrial Park Twin · KCN số', sub: 'Lô đất, nhà xưởng 3D, hạ tầng, nhà đầu tư đồng bộ Odoo', href: 'demos/kcn/', url: 'demos/kcn · 3D' },
   { img: 'shots/trees-3d.jpg', title: 'Tree Twin · cây xanh trong bão cấp 11', sub: 'Nguy cơ gãy đổ từng cây, cây đổ chắn đường báo ngay', href: 'demos/trees/', url: 'demos/trees · 3D' },

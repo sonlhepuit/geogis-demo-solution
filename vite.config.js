@@ -21,6 +21,7 @@ export default defineConfig({
         shm: resolve(root, 'demos/shm/index.html'),
         ev: resolve(root, 'demos/ev/index.html'),
         kcn: resolve(root, 'demos/kcn/index.html'),
+        report: resolve(root, 'demos/report/index.html'),
       },
     },
   },

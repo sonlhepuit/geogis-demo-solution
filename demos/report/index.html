@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Field Report Hub · GeoGIS Solution Lab</title>
+    <meta name="description" content="Cổng phản ánh hiện trường: người dân gửi ảnh + vị trí, AI phân loại và phát hiện trùng, phường chuyển đơn vị, đội xử lý theo lộ trình, theo dõi hạn xử lý, người dân đánh giá." />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23ff5a5f'/%3E%3Cpath d='M16 6a7 7 0 00-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 00-7-7zm0 4a3 3 0 110 6 3 3 0 010-6z' fill='white'/%3E%3C/svg%3E" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  </head>
+  <body class="app-page lighting report" data-base="../../" data-solution="report">
+    <div class="app" id="app">
+      <aside class="side">
+        <div class="side-head">
+          <div class="row between">
+            <h1><span class="tier-pill" style="background: #ff5a5f; color: #fff">J</span> Field Report Hub</h1>
+            <button class="icon-btn mobile-toggle" id="collapse" aria-label="Thu gọn bảng">▾</button>
+          </div>
+          <p id="site-sub">Cổng phản ánh hiện trường: người dân gửi ảnh và vị trí, AI phân loại, phường chuyển đơn vị, đội xử lý, người dân đánh giá.</p>
+        </div>
+        <div class="tabs" role="tablist">
+          <button data-tab="overview" role="tab">Tổng quan</button>
+          <button data-tab="queue" role="tab">Hàng đợi <span class="badge" id="badge-queue"></span></button>
+          <button data-tab="units" role="tab">Đơn vị</button>
+          <button data-tab="hot" role="tab">Điểm nóng</button>
+          <button data-tab="pkg" role="tab">Gói</button>
+        </div>
+        <div class="side-body">
+          <div data-panel="overview" id="p-overview"></div>
+          <div data-panel="queue" hidden id="p-queue"></div>
+          <div data-panel="units" hidden id="p-units"></div>
+          <div data-panel="hot" hidden id="p-hot"></div>
+          <div data-panel="pkg" hidden id="pkg"></div>
+        </div>
+      </aside>
+      <section class="stage">
+        <div id="map" style="position: absolute; inset: 0"></div>
+        <div class="overlay-card map-toolbar" id="toolbar">
+          <div class="clock"><b id="clock">--:--</b><span class="small muted" id="clock-day">mô phỏng</span></div>
+          <button class="btn btn-ghost btn-sm" id="play" title="Tạm dừng / chạy">⏸</button>
+          <div class="seg" id="speed">
+            <button data-speed="60">×60</button>
+            <button data-speed="300">×300</button>
+            <button data-speed="900">×900</button>
+          </div>
+          <span class="tb-sep"></span>
+          <div class="seg" id="colorby">
+            <button data-c="status" aria-pressed="true">Trạng thái</button>
+            <button data-c="cat">Lĩnh vực</button>
+          </div>
+          <button class="btn btn-ghost btn-sm" id="btn-heat" aria-pressed="false">Bản đồ nhiệt 90 ngày</button>
+          <button class="btn btn-ghost btn-sm" id="btn-public" aria-pressed="false">Chế độ công khai</button>
+          <button class="btn btn-primary btn-sm" id="btn-phone">📱 App người dân</button>
+        </div>
+        <div class="public-banner overlay-card" id="public-banner" hidden>👁 Chế độ công khai: người dân xem được vị trí, lĩnh vực, tiến độ; thông tin cá nhân được ẩn.</div>
+        <div class="pick-hint overlay-card" id="pick-hint" hidden>📍 Bấm lên bản đồ để chọn vị trí sự việc <button class="btn btn-ghost btn-sm" id="pick-cancel">Hủy</button></div>
+        <div class="feed" id="feed"></div>
+        <aside class="drawer overlay-card" id="drawer" hidden></aside>
+        <div class="phone" id="phone" hidden>
+          <div class="phone-notch"></div>
+          <div class="phone-screen" id="phone-screen"></div>
+        </div>
+        <div class="loading" id="loading"><div style="text-align: center"><div class="spinner"></div><span id="loading-text">Đang dựng bản đồ phường…</span></div></div>
+        <div class="overlay-card legend" id="legend"></div>
+      </section>
+    </div>
+    <script type="module" src="/src/report/main.js"></script>
+  </body>
+</html>
