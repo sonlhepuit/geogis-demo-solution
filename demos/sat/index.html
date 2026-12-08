@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Sat Change Monitor · GeoGIS Solution Lab</title>
+    <meta name="description" content="Phát hiện biến động sử dụng đất từ ảnh vệ tinh Sentinel-2 thật: so sánh hai thời điểm, tách vùng xây dựng mới, mất cây xanh, san lấp mặt nước, ưu tiên kiểm tra và theo dõi kết luận." />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232f9e6b'/%3E%3Cpath d='M8 20l6-6 4 4 6-6' stroke='white' stroke-width='2.5' fill='none'/%3E%3Ccircle cx='23' cy='9' r='3' fill='white'/%3E%3C/svg%3E" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  </head>
+  <body class="app-page lighting sat" data-base="../../" data-solution="sat">
+    <div class="app" id="app">
+      <aside class="side">
+        <div class="side-head">
+          <div class="row between">
+            <h1><span class="tier-pill" style="background: #2f9e6b; color: #fff">L</span> Sat Change Monitor</h1>
+            <button class="icon-btn mobile-toggle" id="collapse" aria-label="Thu gọn bảng">▾</button>
+          </div>
+          <p id="site-sub">Phát hiện biến động sử dụng đất từ ảnh vệ tinh Sentinel-2 thật (10 m), xử lý ngay trên trình duyệt.</p>
+        </div>
+        <div class="tabs" role="tablist">
+          <button data-tab="area" role="tab">Khu vực</button>
+          <button data-tab="changes" role="tab">Biến động <span class="badge" id="badge-ch"></span></button>
+          <button data-tab="report" role="tab">Báo cáo</button>
+          <button data-tab="pkg" role="tab">Gói</button>
+        </div>
+        <div class="side-body">
+          <div data-panel="area" id="p-area"></div>
+          <div data-panel="changes" hidden id="p-changes"></div>
+          <div data-panel="report" hidden id="p-report"></div>
+          <div data-panel="pkg" hidden id="pkg"></div>
+        </div>
+      </aside>
+      <section class="stage">
+        <div id="map" style="position: absolute; inset: 0"></div>
+        <div class="overlay-card map-toolbar" id="toolbar">
+          <div class="seg" id="mode">
+            <button data-m="before">Trước</button>
+            <button data-m="swipe" aria-pressed="true">So sánh</button>
+            <button data-m="after">Sau</button>
+          </div>
+          <button class="btn btn-ghost btn-sm" id="btn-change" aria-pressed="true">Lớp biến động</button>
+          <button class="btn btn-ghost btn-sm" id="btn-outline" aria-pressed="true">Đường bao</button>
+          <span class="small muted" id="dates"></span>
+        </div>
+        <div class="swipe" id="swipe" hidden><input type="range" id="swipe-r" min="0" max="100" value="50" aria-label="Kéo để so sánh trước / sau" /><div class="swipe-labels"><span id="lbl-a">Trước</span><span id="lbl-b">Sau</span></div></div>
+        <div class="draw-hint overlay-card" id="draw-hint" hidden>Bấm 2 góc đối diện của vùng cần phân tích (tối đa 40 km²) <button class="btn btn-ghost btn-sm" id="draw-cancel">Hủy</button></div>
+        <div class="loading" id="loading" hidden><div style="text-align: center; max-width: 360px"><div class="spinner"></div><span id="loading-text">Đang tìm ảnh vệ tinh…</span><div class="small muted" id="loading-sub" style="margin-top: 6px"></div></div></div>
+        <div class="overlay-card legend" id="legend"></div>
+      </section>
+    </div>
+    <script type="module" src="/src/sat/main.js"></script>
+  </body>
+</html>

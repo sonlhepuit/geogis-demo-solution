@@ -23,6 +23,7 @@ export default defineConfig({
         kcn: resolve(root, 'demos/kcn/index.html'),
         report: resolve(root, 'demos/report/index.html'),
         odoo: resolve(root, 'demos/odoo/index.html'),
+        sat: resolve(root, 'demos/sat/index.html'),
       },
     },
   },

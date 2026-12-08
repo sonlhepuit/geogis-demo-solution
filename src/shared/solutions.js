@@ -346,6 +346,32 @@ export const SOLUTIONS = [
       ['Đối soát ngân hàng, báo cáo tự động qua Zalo/email, triển khai Odoo trọn gói', 'enterprise'],
     ],
   },
+  {
+    id: 'sat',
+    code: 'L',
+    name: 'Sat Change Monitor',
+    short: 'Biến động đất đai từ ảnh vệ tinh',
+    href: 'demos/sat/',
+    accent: '#2f9e6b',
+    tags: ['gis', 'ai'],
+    shots: ['shots/sat-swipe.jpg', 'shots/sat-patches.jpg'],
+    highlights: ['Ảnh Sentinel-2 thật, đọc trực tiếp từ kho dữ liệu mở, không cần máy chủ', 'So sánh hai mùa khô bất kỳ từ 2019 đến nay, kéo trượt trước/sau', 'Tách vùng xây dựng mới, mất cây xanh, san lấp mặt nước', 'Xếp ưu tiên theo diện tích và bản đồ nền, giao kiểm tra, ghi kết luận', 'Xuất GeoJSON/CSV, vẽ khu vực bất kỳ tới 40 km²'],
+    problem:
+      'Phát hiện xây dựng trái phép, lấn chiếm đất, san lấp ao hồ, mất rừng thường dựa vào tin báo hoặc tuần tra; khi phát hiện thì công trình đã xong.',
+    outcome:
+      'Ảnh vệ tinh miễn phí 5 ngày/lần được so sánh tự động; cán bộ nhận danh sách vùng thay đổi đã xếp ưu tiên, kiểm tra và ghi kết luận trên cùng hệ thống.',
+    audience: 'Sở Nông nghiệp và Môi trường, UBND xã/phường, ban quản lý dự án, kiểm lâm, chủ đầu tư theo dõi tiến độ công trình',
+    proof: 'Chạy thật trên dữ liệu Copernicus Sentinel-2 (giấy phép mở, cho phép dùng thương mại) với các khu vực đã có biến động lớn 2020–2025.',
+    features: [
+      ['Tìm cảnh ít mây, đọc đúng khu vực từ ảnh COG, che mây bằng lớp SCL', 'demo'],
+      ['Phát hiện 5 loại biến động bằng chỉ số NDVI/MNDWI/NDBI, gom vùng, tính diện tích', 'demo'],
+      ['So sánh kéo trượt trước/sau, ảnh cắt từng vùng, xếp ưu tiên theo bản đồ nền', 'demo'],
+      ['Giao kiểm tra, ghi kết luận, xuất GeoJSON/CSV', 'demo'],
+      ['Theo dõi tự động mỗi 5 ngày, cảnh báo email/Zalo; radar Sentinel-1 xuyên mây', 'poc'],
+      ['Đối chiếu giấy phép xây dựng, quy hoạch, bản đồ địa chính', 'poc'],
+      ['Ảnh độ phân giải cao + AI nhận diện công trình; app kiểm tra hiện trường', 'enterprise'],
+    ],
+  },
 ];
 
 // Solutions in the pipeline: shown on the home page so the catalogue can grow.
@@ -360,16 +386,6 @@ export const UPCOMING = [
     problem: 'Quản lý tài sản cầu đường, đô thị, công trình ngầm trên một mô hình 3D thống nhất, có dữ liệu cảm biến.',
     href: 'https://gis.bachasoftware.com/',
     icon: 'cube',
-  },
-  {
-    id: 'sat-change',
-    name: 'Giám sát biến động từ ảnh vệ tinh',
-    short: 'Sentinel-2 · phát hiện thay đổi',
-    accent: '#2f9e6b',
-    tags: ['gis', 'ai'],
-    status: 'soon',
-    problem: 'Phát hiện xây dựng trái phép, mất rừng, biến động đất đai bằng cách so sánh ảnh nhiều thời điểm.',
-    icon: 'sat',
   },
   {
     id: 'field-ai',

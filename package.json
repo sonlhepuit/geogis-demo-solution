@@ -8,9 +8,10 @@
     "build": "vite build",
     "preview": "vite preview",
     "gen:ifc": "node scripts/generate-sample-ifc.mjs",
-    "test": "node scripts/test-ifc-query.mjs && node scripts/test-odoo.mjs"
+    "test": "node scripts/test-ifc-query.mjs && node scripts/test-odoo.mjs && node scripts/test-sat.mjs"
   },
   "dependencies": {
+    "geotiff": "3.0.5",
     "maplibre-gl": "^6.21.0",
     "pdfjs-dist": "^6.5.438",
     "proj4": "^2.23.0",
