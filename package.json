@@ -8,7 +8,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "gen:ifc": "node scripts/generate-sample-ifc.mjs",
-    "test": "node scripts/test-ifc-query.mjs && node scripts/test-odoo.mjs && node scripts/test-sat.mjs"
+    "gen:dxf": "node scripts/generate-messy-dxf.mjs",
+    "test": "node scripts/test-ifc-query.mjs && node scripts/test-odoo.mjs && node scripts/test-sat.mjs && node scripts/test-lease.mjs"
   },
   "dependencies": {
     "geotiff": "3.0.5",

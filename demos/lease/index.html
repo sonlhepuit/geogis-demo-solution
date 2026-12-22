@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Leasing Twin · GeoGIS Solution Lab</title>
+    <meta name="description" content="Xem tòa nhà cho thuê theo tầng và từng ô trên 3D, dựng tự động từ bản vẽ mặt bằng 2D (DXF): diện tích, hướng cửa, hướng nắng, stacking plan, đặt lịch xem." />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232e7dd1'/%3E%3Cpath d='M8 25V8h16v17M8 13h16M8 18h16M16 8v17' fill='none' stroke='white' stroke-width='2'/%3E%3C/svg%3E" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  </head>
+  <body class="app-page lighting lease" data-base="../../" data-solution="lease">
+    <div class="app" id="app">
+      <aside class="side">
+        <div class="side-head">
+          <div class="row between">
+            <h1><span class="tier-pill" style="background: #2e7dd1; color: #fff">M</span> Leasing Twin</h1>
+            <button class="icon-btn mobile-toggle" id="collapse" aria-label="Thu gọn bảng">▾</button>
+          </div>
+          <p id="model-info">Đang dựng mô hình từ bản vẽ…</p>
+        </div>
+        <div class="tabs" role="tablist">
+          <button data-tab="overview" role="tab">Tòa nhà</button>
+          <button data-tab="unit" role="tab">Ô cho thuê</button>
+          <button data-tab="pipe" role="tab">Bản vẽ → 3D</button>
+          <button data-tab="pkg" role="tab">Gói</button>
+        </div>
+        <div class="side-body">
+          <div data-panel="overview" id="p-overview"></div>
+          <div data-panel="unit" hidden id="p-unit"></div>
+          <div data-panel="pipe" hidden id="p-pipe"></div>
+          <div data-panel="pkg" hidden id="pkg"></div>
+        </div>
+      </aside>
+      <section class="stage">
+        <div id="viewer" style="position: absolute; inset: 0"></div>
+        <div class="overlay-card map-toolbar" id="toolbar">
+          <div class="seg" id="mode"><button data-mode="building">Toàn tòa</button><button data-mode="floor">Tầng</button></div>
+          <select id="floor-sel" aria-label="Chọn tầng"></select>
+          <button class="btn btn-ghost btn-sm" id="floor-down" title="Xuống 1 tầng">▼</button>
+          <button class="btn btn-ghost btn-sm" id="floor-up" title="Lên 1 tầng">▲</button>
+          <span class="tb-sep"></span>
+          <button class="btn btn-ghost btn-sm" id="btn-2d" aria-pressed="false">Bản vẽ 2D</button>
+          <button class="btn btn-ghost btn-sm" id="btn-extrude">▶ Dựng 3D</button>
+          <button class="btn btn-ghost btn-sm" id="btn-fit">Nhìn toàn bộ</button>
+          <span class="tb-sep"></span>
+          <label class="sun-ctl" title="Mô phỏng nắng"><span>☀</span><input type="date" id="day" aria-label="Ngày" /><input type="range" id="hour" min="5" max="19" step="0.25" aria-label="Giờ" /><b id="hour-label">15:00</b></label>
+        </div>
+        <div class="overlay-card compass" id="compass">
+          <svg viewBox="0 0 64 64" width="64" height="64" aria-hidden="true">
+            <circle cx="32" cy="32" r="29" fill="var(--surface)" stroke="var(--line)" stroke-width="2" />
+            <g id="needle" style="transform-origin: 32px 32px">
+              <path d="M32 7 L38 32 L32 29 L26 32 Z" fill="#d64545" />
+              <path d="M32 57 L38 32 L32 35 L26 32 Z" fill="#8d97a8" />
+              <text x="32" y="20" text-anchor="middle" font-size="9" font-weight="800" fill="#fff">B</text>
+            </g>
+          </svg>
+          <div class="small"><b id="heading">–</b><br /><span class="muted" id="sun-info"></span><br /><span class="muted" id="site"></span></div>
+        </div>
+        <div class="overlay-card legend" id="legend"></div>
+        <div class="floor-tip overlay-card small" id="tip" hidden></div>
+        <div class="loading" id="loading"><div style="text-align: center"><div class="spinner"></div><span>Đang đọc bản vẽ DXF và dựng 3D…</span></div></div>
+      </section>
+    </div>
+    <script type="module" src="/src/lease/main.js"></script>
+  </body>
+</html>

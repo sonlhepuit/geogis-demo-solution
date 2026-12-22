@@ -1,0 +1,1068 @@
+// Leasing Twin: 2D floor plan (DXF) -> 3D-ready plan model.
+// Pure logic, no DOM: runs in the browser and in Node (scripts/test-lease.mjs).
+//
+// Pipeline: parseDxf (text -> entities, blocks, units) -> guessLayerKinds (layer -> role)
+// -> recognizePlan (wall line pairs, door/window openings, columns, core, leasable areas, north)
+// -> analyzeUnit (orientation, sun, capacity) for the leasing viewer.
+
+export const SITE = { lat: 21.0285, lon: 105.8048, tz: 7, label: 'Hà Nội (vị trí mô phỏng)' };
+export const KINDS = [
+  ['ignore', 'Bỏ qua'],
+  ['wall', 'Tường'],
+  ['door', 'Cửa đi'],
+  ['window', 'Cửa sổ'],
+  ['column', 'Cột'],
+  ['core', 'Lõi thang / kỹ thuật'],
+  ['area', 'Ranh giới ô / phòng'],
+  ['text', 'Chữ, tên phòng'],
+];
+
+const RAD = Math.PI / 180;
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
+const add = (a, b) => [a[0] + b[0], a[1] + b[1]];
+const mul = (a, k) => [a[0] * k, a[1] * k];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1];
+const cross = (a, b) => a[0] * b[1] - a[1] * b[0];
+const len = (a) => Math.hypot(a[0], a[1]);
+const norm = (a) => {
+  const l = len(a) || 1;
+  return [a[0] / l, a[1] / l];
+};
+const rot = (p, deg) => {
+  const c = Math.cos(deg * RAD);
+  const s = Math.sin(deg * RAD);
+  return [p[0] * c - p[1] * s, p[0] * s + p[1] * c];
+};
+
+// ---------------------------------------------------------------- geometry helpers
+export function polygonArea(poly) {
+  let a = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const p = poly[i];
+    const q = poly[(i + 1) % poly.length];
+    a += p[0] * q[1] - q[0] * p[1];
+  }
+  return Math.abs(a) / 2;
+}
+
+export function polygonCentroid(poly) {
+  let a = 0;
+  let cx = 0;
+  let cy = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const p = poly[i];
+    const q = poly[(i + 1) % poly.length];
+    const f = p[0] * q[1] - q[0] * p[1];
+    a += f;
+    cx += (p[0] + q[0]) * f;
+    cy += (p[1] + q[1]) * f;
+  }
+  if (Math.abs(a) < 1e-9) return poly.reduce((s, p) => [s[0] + p[0] / poly.length, s[1] + p[1] / poly.length], [0, 0]);
+  return [cx / (3 * a), cy / (3 * a)];
+}
+
+export function pointInPolygon(pt, poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i];
+    const [xj, yj] = poly[j];
+    if (yi > pt[1] !== yj > pt[1] && pt[0] < ((xj - xi) * (pt[1] - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+// Point inside the polygon used for labels: centroid if inside, otherwise the best grid sample.
+export function labelPoint(poly) {
+  const c = polygonCentroid(poly);
+  if (pointInPolygon(c, poly)) return c;
+  const xs = poly.map((p) => p[0]);
+  const ys = poly.map((p) => p[1]);
+  let best = c;
+  let bestD = -1;
+  for (let i = 1; i < 12; i++)
+    for (let j = 1; j < 12; j++) {
+      const p = [Math.min(...xs) + ((Math.max(...xs) - Math.min(...xs)) * i) / 12, Math.min(...ys) + ((Math.max(...ys) - Math.min(...ys)) * j) / 12];
+      if (!pointInPolygon(p, poly)) continue;
+      const d = Math.min(...poly.map((q, k) => distToSeg(p, q, poly[(k + 1) % poly.length])));
+      if (d > bestD) [best, bestD] = [p, d];
+    }
+  return best;
+}
+
+export function distToSeg(p, a, b) {
+  const ab = sub(b, a);
+  const t = Math.max(0, Math.min(1, dot(sub(p, a), ab) / (dot(ab, ab) || 1)));
+  return len(sub(p, add(a, mul(ab, t))));
+}
+
+// ---------------------------------------------------------------- orientation & sun
+const COMPASS = ['Bắc', 'Đông Bắc', 'Đông', 'Đông Nam', 'Nam', 'Tây Nam', 'Tây', 'Tây Bắc'];
+export const compass8 = (deg) => COMPASS[Math.round((((deg % 360) + 360) % 360) / 45) % 8];
+
+// Bearing of a drawing direction (clockwise from drawing +Y), then corrected to true north.
+// northDeg: where true north points in the drawing, clockwise from +Y.
+export const drawingBearing = (v) => ((Math.atan2(v[0], v[1]) / RAD) % 360 + 360) % 360;
+export const trueBearing = (v, northDeg) => ((drawingBearing(v) - northDeg) % 360 + 360) % 360;
+
+// Solar position (low-precision almanac, about 0.5° accuracy, enough for a leasing viewer).
+// Returns azimuth clockwise from true north and elevation, both in degrees.
+export function sunPosition(date, lat = SITE.lat, lon = SITE.lon) {
+  const d = date.getTime() / 86400000 + 2440587.5 - 2451545.0;
+  const g = (357.529 + 0.98560028 * d) * RAD;
+  const q = 280.459 + 0.98564736 * d;
+  const L = (q + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * RAD;
+  const e = (23.439 - 0.00000036 * d) * RAD;
+  const ra = Math.atan2(Math.cos(e) * Math.sin(L), Math.cos(L));
+  const dec = Math.asin(Math.sin(e) * Math.sin(L));
+  const gmst = (((18.697374558 + 24.06570982441908 * d) % 24) + 24) % 24;
+  const H = (gmst * 15 + lon) * RAD - ra;
+  const phi = lat * RAD;
+  const el = Math.asin(Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.cos(H));
+  const az = Math.atan2(-Math.sin(H), Math.tan(dec) * Math.cos(phi) - Math.sin(phi) * Math.cos(H));
+  return { az: ((az / RAD) % 360 + 360) % 360, el: el / RAD };
+}
+
+// Local wall-clock time at the site -> Date.
+export function siteDate(isoDay, hour, tz = SITE.tz) {
+  const [y, m, d] = isoDay.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d, 0, 0) + (hour - tz) * 3600000);
+}
+
+// ---------------------------------------------------------------- DXF writer (sample drawings)
+// R12 ASCII DXF, millimetres ($INSUNITS 4), the way most Vietnamese architectural sets are drawn.
+class DxfWriter {
+  constructor(scale = 1000) {
+    this.k = scale;
+    this.out = [];
+  }
+  g(code, v) {
+    this.out.push(String(code), typeof v === 'number' ? String(+v.toFixed(4)) : String(v));
+  }
+  xy(p, c = 10) {
+    this.g(c, p[0] * this.k);
+    this.g(c + 10, p[1] * this.k);
+  }
+  line(layer, a, b) {
+    this.g(0, 'LINE');
+    this.g(8, layer);
+    this.xy(a, 10);
+    this.xy(b, 11);
+  }
+  poly(layer, pts, closed = true) {
+    this.g(0, 'POLYLINE');
+    this.g(8, layer);
+    this.g(66, 1);
+    this.g(70, closed ? 1 : 0);
+    for (const p of pts) {
+      this.g(0, 'VERTEX');
+      this.g(8, layer);
+      this.xy(p);
+    }
+    this.g(0, 'SEQEND');
+  }
+  arc(layer, c, r, a0, a1) {
+    this.g(0, 'ARC');
+    this.g(8, layer);
+    this.xy(c);
+    this.g(40, r * this.k);
+    this.g(50, a0);
+    this.g(51, a1);
+  }
+  insert(layer, name, p, rotDeg = 0) {
+    this.g(0, 'INSERT');
+    this.g(8, layer);
+    this.g(2, name);
+    this.xy(p);
+    this.g(41, 1);
+    this.g(42, 1);
+    this.g(50, rotDeg);
+  }
+  text(layer, p, h, s) {
+    this.g(0, 'TEXT');
+    this.g(8, layer);
+    this.xy(p);
+    this.g(40, h * this.k);
+    this.g(1, s);
+  }
+}
+
+// Sample office tower floor, 42 x 24 m, central core with a corridor ring.
+// type 'A': 6 small units, type 'B': 2 large units. Synthetic data made for this demo.
+export function samplePlanSpec(type = 'A') {
+  const W = 42;
+  const H = 24;
+  const ext = 0.3;
+  const part = 0.15;
+  const walls = []; // centre lines {a, b, t}
+  const doors = []; // {block, p (jamb insert point), rot}
+  const windows = [];
+  const areas = [];
+  const texts = [];
+  const rooms = [];
+  const w = (a, b, t = part) => walls.push({ a, b, t });
+
+  // exterior (centre line inset by half thickness)
+  const e = ext / 2;
+  w([0, e], [W, e], ext);
+  w([0, H - e], [W, H - e], ext);
+  w([e, 0], [e, H], ext);
+  w([W - e, 0], [W - e, H], ext);
+
+  // corridor ring around the core [15,27] x [8,16]
+  const R = { x0: 13.2, x1: 28.8, y0: 6.2, y1: 17.8 };
+  if (type === 'A') {
+    w([R.x0, ext], [R.x0, H - ext]);
+    w([R.x1, ext], [R.x1, H - ext]);
+    w([ext, 12], [R.x0, 12]);
+    w([R.x1, 12], [W - ext, 12]);
+  } else {
+    w([R.x0, R.y0], [R.x0, R.y1]);
+    w([R.x1, R.y0], [R.x1, R.y1]);
+    w([21, ext], [21, R.y0]);
+    w([21, R.y1], [21, H - ext]);
+  }
+  w([R.x0, R.y0], [R.x1, R.y0]);
+  w([R.x0, R.y1], [R.x1, R.y1]);
+
+  const dbl = 1.2;
+  if (type === 'A') {
+    doors.push({ block: 'DOOR_D12', p: [R.x0, 15 - dbl / 2], rot: 90 });
+    doors.push({ block: 'DOOR_D12', p: [R.x0, 9 - dbl / 2], rot: 90 });
+    doors.push({ block: 'DOOR_D12', p: [R.x1, 15 + dbl / 2], rot: -90 });
+    doors.push({ block: 'DOOR_D12', p: [R.x1, 9 + dbl / 2], rot: -90 });
+    doors.push({ block: 'DOOR_D12', p: [21 - dbl / 2, R.y1], rot: 0 });
+    doors.push({ block: 'DOOR_D12', p: [21 + dbl / 2, R.y0], rot: 180 });
+    // meeting rooms
+    w([5, ext], [5, 4.5]);
+    w([ext, 4.5], [5, 4.5]);
+    doors.push({ block: 'DOOR_S09', p: [5, 2.05], rot: 90 });
+    rooms.push({ name: 'Phòng họp', p: [2.6, 2.4] });
+    w([37, 19.5], [37, H - ext]);
+    w([37, 19.5], [W - ext, 19.5]);
+    doors.push({ block: 'DOOR_S09', p: [38.55, 19.5], rot: 0 });
+    rooms.push({ name: 'Phòng họp', p: [39.4, 21.6] });
+    const U = [
+      ['01', [[0, 12], [R.x0, 12], [R.x0, H], [0, H]]],
+      ['02', [[R.x0, R.y1], [R.x1, R.y1], [R.x1, H], [R.x0, H]]],
+      ['03', [[R.x1, 12], [W, 12], [W, H], [R.x1, H]]],
+      ['04', [[R.x1, 0], [W, 0], [W, 12], [R.x1, 12]]],
+      ['05', [[R.x0, 0], [R.x1, 0], [R.x1, R.y0], [R.x0, R.y0]]],
+      ['06', [[0, 0], [R.x0, 0], [R.x0, 12], [0, 12]]],
+    ];
+    for (const [n, poly] of U) areas.push({ name: n, poly });
+  } else {
+    doors.push({ block: 'DOOR_D12', p: [R.x0, 12 - dbl / 2], rot: 90 });
+    doors.push({ block: 'DOOR_D12', p: [R.x1, 12 + dbl / 2], rot: -90 });
+    w([6, 18], [6, H - ext]);
+    w([ext, 18], [6, 18]);
+    doors.push({ block: 'DOOR_S09', p: [2.55, 18], rot: 0 });
+    rooms.push({ name: 'Phòng họp', p: [3.1, 21] });
+    w([36, ext], [36, 6]);
+    w([36, 6], [W - ext, 6]);
+    doors.push({ block: 'DOOR_S09', p: [36, 3.45], rot: -90 });
+    rooms.push({ name: 'P. Giám đốc', p: [39, 3] });
+    areas.push({ name: '01', poly: [[0, 0], [21, 0], [21, R.y0], [R.x0, R.y0], [R.x0, R.y1], [21, R.y1], [21, H], [0, H]] });
+    areas.push({ name: '02', poly: [[21, 0], [W, 0], [W, H], [21, H], [21, R.y1], [R.x1, R.y1], [R.x1, R.y0], [21, R.y0]] });
+  }
+
+  // columns on an 8.4 m x 11.4 m grid, inset from the facade
+  const cx = [0.6, 8.4, 16.8, 25.2, 33.6, 41.4];
+  const cols = [];
+  for (const x of cx) cols.push([x, 0.6], [x, 23.4]);
+  cols.push([0.6, 12], [41.4, 12], [8.4, 12], [33.6, 12]);
+
+  // windows: 1.8 m panels in every structural bay
+  const ww = 1.8;
+  for (let i = 0; i < cx.length - 1; i++) {
+    for (const f of [0.3, 0.7]) {
+      const c = cx[i] + (cx[i + 1] - cx[i]) * f;
+      windows.push({ block: 'WIN_18', p: [c - ww / 2, e], rot: 0 });
+      windows.push({ block: 'WIN_18', p: [c - ww / 2, H - e], rot: 0 });
+    }
+  }
+  for (const [y0, y1] of [[0.6, 12], [12, 23.4]]) {
+    for (const f of [0.2, 0.5, 0.8]) {
+      const c = y0 + (y1 - y0) * f;
+      windows.push({ block: 'WIN_18', p: [e, c - ww / 2], rot: 90 });
+      windows.push({ block: 'WIN_18', p: [W - e, c - ww / 2], rot: 90 });
+    }
+  }
+
+  texts.push({ p: [17.2, 12], s: 'LÕI THANG MÁY - WC', h: 0.45 });
+  texts.push({ p: [14.0, 6.9], s: 'HÀNH LANG', h: 0.3 });
+  return { type, W, H, walls, doors, windows, areas, rooms, texts, cols, core: [[15, 8], [27, 8], [27, 16], [15, 16]], north: -25 };
+}
+
+const DOOR_W = { DOOR_D12: 1.2, DOOR_S09: 0.9 };
+
+export function sampleDxf(type = 'A') {
+  const s = samplePlanSpec(type);
+  const d = new DxfWriter(1000);
+  d.g(0, 'SECTION');
+  d.g(2, 'HEADER');
+  d.g(9, '$ACADVER');
+  d.g(1, 'AC1009');
+  d.g(9, '$INSUNITS');
+  d.g(70, 4);
+  d.g(0, 'ENDSEC');
+
+  d.g(0, 'SECTION');
+  d.g(2, 'BLOCKS');
+  const block = (name, draw) => {
+    d.g(0, 'BLOCK');
+    d.g(8, '0');
+    d.g(2, name);
+    d.g(70, 0);
+    d.xy([0, 0]);
+    d.g(3, name);
+    draw();
+    d.g(0, 'ENDBLK');
+    d.g(8, '0');
+  };
+  block('DOOR_S09', () => {
+    d.line('0', [0, 0], [0, 0.9]);
+    d.arc('0', [0, 0], 0.9, 0, 90);
+  });
+  block('DOOR_D12', () => {
+    d.line('0', [0, 0], [0, 0.6]);
+    d.line('0', [1.2, 0], [1.2, 0.6]);
+    d.arc('0', [0, 0], 0.6, 0, 90);
+    d.arc('0', [1.2, 0], 0.6, 90, 180);
+  });
+  block('WIN_18', () => {
+    for (const y of [-0.15, -0.03, 0.03, 0.15]) d.line('0', [0, y], [1.8, y]);
+    d.line('0', [0, -0.15], [0, 0.15]);
+    d.line('0', [1.8, -0.15], [1.8, 0.15]);
+  });
+  block('NORTH', () => {
+    d.line('0', [0, -1.2], [0, 1.6]);
+    d.poly('0', [[-0.5, 0.4], [0, 1.6], [0.5, 0.4]]);
+    d.text('0', [-0.25, 1.9], 0.6, 'N');
+  });
+  d.g(0, 'ENDSEC');
+
+  d.g(0, 'SECTION');
+  d.g(2, 'ENTITIES');
+
+  // walls: two face lines per wall, broken at openings, with jamb caps (as drawn in CAD)
+  const openings = [
+    ...s.doors.map((o) => ({ ...o, w: DOOR_W[o.block] })),
+    ...s.windows.map((o) => ({ ...o, w: 1.8 })),
+  ].map((o) => {
+    const u = rot([1, 0], o.rot);
+    return { a: o.p, b: add(o.p, mul(u, o.w)) };
+  });
+  for (const wall of s.walls) {
+    const u = norm(sub(wall.b, wall.a));
+    const L = len(sub(wall.b, wall.a));
+    const n = [-u[1], u[0]];
+    const cuts = [];
+    for (const o of openings) {
+      const ou = norm(sub(o.b, o.a));
+      if (Math.abs(cross(u, ou)) > 0.01) continue;
+      if (Math.abs(dot(sub(o.a, wall.a), n)) > 0.05) continue;
+      const t0 = dot(sub(o.a, wall.a), u);
+      const t1 = dot(sub(o.b, wall.a), u);
+      cuts.push([Math.min(t0, t1), Math.max(t0, t1)]);
+    }
+    cuts.sort((p, q) => p[0] - q[0]);
+    let t = 0;
+    const pieces = [];
+    for (const [c0, c1] of cuts) {
+      if (c1 <= 0 || c0 >= L) continue;
+      if (c0 > t) pieces.push([t, c0]);
+      t = Math.max(t, c1);
+    }
+    if (t < L) pieces.push([t, L]);
+    for (const [t0, t1] of pieces) {
+      for (const side of [-1, 1]) {
+        const off = mul(n, (side * wall.t) / 2);
+        d.line('A-WALL', add(add(wall.a, mul(u, t0)), off), add(add(wall.a, mul(u, t1)), off));
+      }
+      for (const tt of [t0, t1]) {
+        if (tt <= 0.001 || tt >= L - 0.001) continue;
+        const p = add(wall.a, mul(u, tt));
+        d.line('A-WALL', add(p, mul(n, -wall.t / 2)), add(p, mul(n, wall.t / 2)));
+      }
+    }
+  }
+  for (const o of s.doors) d.insert('A-DOOR', o.block, o.p, o.rot);
+  for (const o of s.windows) d.insert('A-GLAZ', o.block, o.p, o.rot);
+  for (const c of s.cols) d.poly('S-COLS', [[c[0] - 0.3, c[1] - 0.3], [c[0] + 0.3, c[1] - 0.3], [c[0] + 0.3, c[1] + 0.3], [c[0] - 0.3, c[1] + 0.3]]);
+  d.poly('A-CORE', s.core);
+  for (const a of s.areas) {
+    d.poly('A-AREA', a.poly);
+    const lp = labelPoint(a.poly);
+    d.text('A-AREA-IDEN', [lp[0] - 0.4, lp[1]], 0.6, a.name);
+  }
+  for (const r of s.rooms) d.text('A-ANNO', [r.p[0] - 1, r.p[1]], 0.3, r.name);
+  for (const t of s.texts) d.text('A-ANNO', t.p, t.h, t.s);
+  d.insert('A-ANNO', 'NORTH', [s.W + 4, s.H - 3], s.north);
+  d.text('A-ANNO', [0, -2.2], 0.6, `MAT BANG TANG DIEN HINH - KIEU ${type} (BAN VE MO PHONG)`);
+  d.g(0, 'ENDSEC');
+  d.g(0, 'EOF');
+  return d.out.join('\n') + '\n';
+}
+
+// ---------------------------------------------------------------- DXF reader
+const UNIT_SCALE = { 1: 0.0254, 2: 0.3048, 4: 0.001, 5: 0.01, 6: 1 };
+
+function cleanMText(s) {
+  return s
+    .replace(/\\P/g, ' ')
+    .replace(/\\[A-Za-z][^;\\{}]*;/g, '')
+    .replace(/[{}]/g, '')
+    .replace(/\\~/g, ' ')
+    .replace(/%%[cdp]/gi, '')
+    .trim();
+}
+
+function toEntity(type, g) {
+  const num = (c, d = 0) => {
+    const v = g.find((x) => x[0] === c);
+    return v ? parseFloat(v[1]) : d;
+  };
+  const str = (c, d = '') => g.find((x) => x[0] === c)?.[1] ?? d;
+  const layer = str(8, '0');
+  switch (type) {
+    case 'LINE':
+      return { type, layer, a: [num(10), num(20)], b: [num(11), num(21)] };
+    case 'LWPOLYLINE': {
+      const pts = [];
+      for (let i = 0; i < g.length; i++) if (g[i][0] === 10) pts.push([parseFloat(g[i][1]), parseFloat(g[i + 1]?.[0] === 20 ? g[i + 1][1] : 0)]);
+      return { type: 'POLY', layer, pts, closed: (num(70) & 1) === 1 };
+    }
+    case 'ARC':
+      return { type, layer, c: [num(10), num(20)], r: num(40), a0: num(50), a1: num(51) };
+    case 'CIRCLE':
+      return { type, layer, c: [num(10), num(20)], r: num(40) };
+    case 'INSERT':
+      return { type, layer, name: str(2), p: [num(10), num(20)], sx: num(41, 1), sy: num(42, 1), rot: num(50) };
+    case 'TEXT':
+      return { type: 'TEXT', layer, p: [num(10), num(20)], h: num(40), text: str(1) };
+    case 'MTEXT':
+      return { type: 'TEXT', layer, p: [num(10), num(20)], h: num(40), text: cleanMText(g.filter((x) => x[0] === 3 || x[0] === 1).map((x) => x[1]).join('')) };
+    default:
+      return null;
+  }
+}
+
+export function parseDxf(text) {
+  const raw = text.split(/\r?\n/);
+  const pairs = [];
+  for (let i = 0; i + 1 < raw.length; i += 2) {
+    const code = parseInt(raw[i].trim(), 10);
+    if (Number.isNaN(code)) {
+      i -= 1; // resync on stray lines
+      continue;
+    }
+    const v = raw[i + 1].trim();
+    pairs.push([code, v.includes('\\U+') ? v.replace(/\\U\+([0-9A-Fa-f]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16))) : v]);
+  }
+  const doc = { insunits: 0, blocks: new Map(), entities: [], unsupported: {} };
+  let section = null;
+  let i = 0;
+  let block = null;
+  let poly = null;
+  const readGroups = () => {
+    const g = [];
+    i++;
+    while (i < pairs.length && pairs[i][0] !== 0) g.push(pairs[i++]);
+    return g;
+  };
+  while (i < pairs.length) {
+    const [code, val] = pairs[i];
+    if (code !== 0) {
+      i++;
+      continue;
+    }
+    if (val === 'SECTION') {
+      const g = readGroups();
+      section = g.find((x) => x[0] === 2)?.[1];
+      if (section === 'HEADER') {
+        const k = g.findIndex((x) => x[0] === 9 && x[1] === '$INSUNITS');
+        if (k >= 0 && g[k + 1]) doc.insunits = parseInt(g[k + 1][1], 10) || 0;
+        // scan header variables until ENDSEC
+        while (i < pairs.length && !(pairs[i][0] === 0 && pairs[i][1] === 'ENDSEC')) {
+          if (pairs[i][0] === 9 && pairs[i][1] === '$INSUNITS' && pairs[i + 1]) doc.insunits = parseInt(pairs[i + 1][1], 10) || 0;
+          i++;
+        }
+      }
+      continue;
+    }
+    if (val === 'ENDSEC' || val === 'EOF') {
+      section = null;
+      i++;
+      continue;
+    }
+    if (section !== 'ENTITIES' && section !== 'BLOCKS') {
+      i++;
+      continue;
+    }
+    const g = readGroups();
+    const target = section === 'BLOCKS' ? block?.entities : doc.entities;
+    if (val === 'BLOCK') {
+      block = { name: g.find((x) => x[0] === 2)?.[1] ?? '', base: [parseFloat(g.find((x) => x[0] === 10)?.[1] ?? 0), parseFloat(g.find((x) => x[0] === 20)?.[1] ?? 0)], entities: [] };
+      continue;
+    }
+    if (val === 'ENDBLK') {
+      if (block) doc.blocks.set(block.name, block);
+      block = null;
+      continue;
+    }
+    if (val === 'POLYLINE') {
+      poly = { type: 'POLY', layer: g.find((x) => x[0] === 8)?.[1] ?? '0', pts: [], closed: (parseInt(g.find((x) => x[0] === 70)?.[1] ?? '0', 10) & 1) === 1 };
+      continue;
+    }
+    if (val === 'VERTEX') {
+      if (poly) poly.pts.push([parseFloat(g.find((x) => x[0] === 10)?.[1] ?? 0), parseFloat(g.find((x) => x[0] === 20)?.[1] ?? 0)]);
+      continue;
+    }
+    if (val === 'SEQEND') {
+      if (poly && target) target.push(poly);
+      poly = null;
+      continue;
+    }
+    const e = toEntity(val, g);
+    if (e && target) target.push(e);
+    else if (!e && section === 'ENTITIES') doc.unsupported[val] = (doc.unsupported[val] || 0) + 1;
+  }
+  return doc;
+}
+
+// A container block holds geometry on named layers (a whole plan, an xref bound as a block).
+// A symbol block (door, window, furniture) is drawn on layer 0 and takes the insert's layer.
+const isContainer = (b) => !!b && b.entities.some((e) => e.layer !== '0');
+const isNorthName = (name) => /NORTH|N-ARROW|MUI TEN BAC|HUONG BAC|^BAC$/.test(deaccent(name));
+
+// Flatten nested blocks (except door/window/north symbols) into world-space entities.
+function explode(doc, symbolLayers, { containersOnly = false } = {}) {
+  const out = [];
+  const walk = (ents, xf, depth, parentLayer) => {
+    for (const e of ents) {
+      const layer = e.layer === '0' && parentLayer ? parentLayer : e.layer;
+      if (e.type === 'INSERT') {
+        const b = doc.blocks.get(e.name);
+        const world = { ...e, layer, p: xf.pt(e.p), rot: e.rot + xf.rot, sx: e.sx * xf.s, sy: e.sy * xf.s };
+        if (!b || depth > 4 || symbolLayers.has(layer) || isNorthName(e.name) || (containersOnly && !isContainer(b))) {
+          out.push(world);
+          continue;
+        }
+        const inner = {
+          pt: (p) => xf.pt(add(e.p, rot([(p[0] - b.base[0]) * e.sx, (p[1] - b.base[1]) * e.sy], e.rot))),
+          rot: xf.rot + e.rot,
+          s: xf.s * Math.abs(e.sx),
+        };
+        walk(b.entities, inner, depth + 1, layer);
+        continue;
+      }
+      if (e.type === 'LINE') out.push({ ...e, layer, a: xf.pt(e.a), b: xf.pt(e.b) });
+      else if (e.type === 'POLY') out.push({ ...e, layer, pts: e.pts.map(xf.pt) });
+      else if (e.type === 'TEXT') out.push({ ...e, layer, p: xf.pt(e.p), h: e.h * xf.s });
+      else if (e.type === 'CIRCLE' || e.type === 'ARC') out.push({ ...e, layer, c: xf.pt(e.c), r: e.r * xf.s });
+    }
+  };
+  walk(doc.entities, { pt: (p) => p, rot: 0, s: 1 }, 0, null);
+  return out;
+}
+
+const deaccent = (s) =>
+  s
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toUpperCase();
+
+// Per-layer statistics plus a guessed role for each layer.
+export function layerSummary(doc) {
+  const layers = new Map();
+  const bump = (e) => {
+    if (!layers.has(e.layer)) layers.set(e.layer, { name: e.layer, LINE: 0, POLY: 0, INSERT: 0, TEXT: 0, ARC: 0, CIRCLE: 0, blocks: new Set() });
+    const L = layers.get(e.layer);
+    L[e.type] = (L[e.type] || 0) + 1;
+    if (e.type === 'INSERT') L.blocks.add(e.name);
+  };
+  explode(doc, new Set(), { containersOnly: true }).forEach(bump);
+  for (const L of layers.values()) L.kind = guessKind(L);
+  return [...layers.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export function guessKind(L) {
+  const n = deaccent(L.name);
+  const blocks = deaccent([...(L.blocks || [])].join(' '));
+  if (/VACH|PARTITION/.test(n)) return 'wall';
+  if (/GLAZ|WIN|CUA[ _-]?SO|WINDOW|KINH/.test(n) || (L.INSERT && /WIN|CUASO|CUA_SO/.test(blocks))) return 'window';
+  if (/DOOR|CUA[ _-]?DI|^CUA$/.test(n) || (L.INSERT && /DOOR|CUADI|CUA_DI/.test(blocks))) return 'door';
+  if (/WALL|TUONG/.test(n)) return 'wall';
+  if (/COL|COT/.test(n)) return 'column';
+  if (/CORE|LOI|STAIR|LIFT|THANG|ELEV/.test(n)) return 'core';
+  if (/IDEN|TEXT|ANNO|CHU|TEN|LABEL/.test(n)) return 'text';
+  if (/AREA|ROOM|UNIT|PHONG|SPACE|O[ _-]?THUE|RANH/.test(n)) return 'area';
+  return 'ignore';
+}
+
+function detectScale(doc, ents) {
+  if (UNIT_SCALE[doc.insunits]) return { scale: UNIT_SCALE[doc.insunits], source: `$INSUNITS = ${doc.insunits}` };
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const e of ents) {
+    for (const p of e.type === 'LINE' ? [e.a, e.b] : e.type === 'POLY' ? e.pts : []) {
+      minX = Math.min(minX, p[0]);
+      maxX = Math.max(maxX, p[0]);
+      minY = Math.min(minY, p[1]);
+      maxY = Math.max(maxY, p[1]);
+    }
+  }
+  const span = Math.max(maxX - minX, maxY - minY);
+  if (!Number.isFinite(span)) return { scale: 1, source: 'mặc định (m)' };
+  if (span > 2000) return { scale: 0.001, source: 'đoán theo kích thước bản vẽ (mm)' };
+  if (span > 300) return { scale: 0.01, source: 'đoán theo kích thước bản vẽ (cm)' };
+  return { scale: 1, source: 'đoán theo kích thước bản vẽ (m)' };
+}
+
+function blockExtents(doc, name) {
+  const b = doc.blocks.get(name);
+  if (!b) return null;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  const put = (p) => {
+    minX = Math.min(minX, p[0] - b.base[0]);
+    maxX = Math.max(maxX, p[0] - b.base[0]);
+    minY = Math.min(minY, p[1] - b.base[1]);
+    maxY = Math.max(maxY, p[1] - b.base[1]);
+  };
+  for (const e of b.entities) {
+    if (e.type === 'LINE') [e.a, e.b].forEach(put);
+    else if (e.type === 'POLY') e.pts.forEach(put);
+    else if (e.type === 'ARC') {
+      let a1 = e.a1;
+      while (a1 < e.a0) a1 += 360;
+      for (let a = e.a0; a <= a1 + 0.01; a += Math.max(1, (a1 - e.a0) / 16)) put(add(e.c, rot([e.r, 0], a)));
+    } else if (e.type === 'CIRCLE') [add(e.c, [e.r, e.r]), sub(e.c, [e.r, e.r])].forEach(put);
+  }
+  return Number.isFinite(minX) ? { minX, maxX, minY, maxY } : null;
+}
+
+// Dominant wall direction modulo 90°, weighted by length. Returns degrees in (-45, 45].
+function dominantAngle(ents) {
+  const bins = new Float64Array(360); // 0.25° bins over [0, 90)
+  const segs = [];
+  for (const e of ents) {
+    const pts = e.type === 'LINE' ? [e.a, e.b] : e.type === 'POLY' ? [...e.pts, ...(e.closed ? [e.pts[0]] : [])] : [];
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const d = sub(pts[i + 1], pts[i]);
+      const L = len(d);
+      if (!L) continue;
+      const a = (((Math.atan2(d[1], d[0]) / RAD) % 90) + 90) % 90;
+      bins[Math.floor(a * 4) % 360] += L;
+      segs.push([a, L]);
+    }
+  }
+  if (!segs.length) return 0;
+  let peak = 0;
+  for (let i = 1; i < 360; i++) if (bins[i] > bins[peak]) peak = i;
+  const pa = (peak + 0.5) / 4;
+  let sw = 0;
+  let sa = 0;
+  for (const [a, L] of segs) {
+    let d = a - pa;
+    if (d > 45) d -= 90;
+    if (d < -45) d += 90;
+    if (Math.abs(d) > 1) continue;
+    sw += L;
+    sa += (pa + d) * L;
+  }
+  let ang = sa / sw;
+  if (ang > 45) ang -= 90;
+  return Math.abs(ang) < 0.2 ? 0 : ang;
+}
+
+// Floor footprint: rasterise walls (and openings) on a 25 cm grid, flood the outside from the border,
+// everything not reached is the floor. Handles L/U-shaped plans; small gaps in the envelope are closed
+// by a one-cell dilation. Returns merged rectangles for meshing and an inside() test.
+function footprintOf(walls, openings, bb) {
+  const c = 0.25;
+  const pad = 1;
+  const x0 = bb.minX - pad;
+  const y0 = bb.minY - pad;
+  const nx = Math.ceil((bb.maxX - bb.minX + 2 * pad) / c);
+  const ny = Math.ceil((bb.maxY - bb.minY + 2 * pad) / c);
+  if (nx * ny > 6e6) return null;
+  const grid = new Uint8Array(nx * ny);
+  const mark = (p) => {
+    const i = Math.floor((p[0] - x0) / c);
+    const j = Math.floor((p[1] - y0) / c);
+    for (let dj = -1; dj <= 1; dj++)
+      for (let di = -1; di <= 1; di++) {
+        const ii = i + di;
+        const jj = j + dj;
+        if (ii >= 0 && jj >= 0 && ii < nx && jj < ny) grid[jj * nx + ii] = 1;
+      }
+  };
+  const band = (a, b, t) => {
+    const d = sub(b, a);
+    const L = len(d);
+    const u = norm(d);
+    const n = [-u[1], u[0]];
+    for (let s = 0; s <= L; s += c / 2)
+      for (let w = -t / 2; w <= t / 2 + 1e-9; w += c / 2) mark(add(add(a, mul(u, s)), mul(n, w)));
+  };
+  for (const w of walls) band(w.a, w.b, w.t);
+  for (const o of openings) band(sub(o.c, mul(o.u, o.w / 2)), add(o.c, mul(o.u, o.w / 2)), o.t);
+  // flood fill outside (2)
+  const stack = [0];
+  grid[0] = 2;
+  while (stack.length) {
+    const k = stack.pop();
+    const i = k % nx;
+    const j = (k - i) / nx;
+    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const ii = i + di;
+      const jj = j + dj;
+      if (ii < 0 || jj < 0 || ii >= nx || jj >= ny) continue;
+      const kk = jj * nx + ii;
+      if (grid[kk]) continue;
+      grid[kk] = 2;
+      stack.push(kk);
+    }
+  }
+  let count = 0;
+  for (let k = 0; k < grid.length; k++) if (grid[k] !== 2) count++;
+  const bboxCells = ((bb.maxX - bb.minX) * (bb.maxY - bb.minY)) / (c * c);
+  const leaked = count < bboxCells * 0.25;
+  const inside = leaked
+    ? (p) => p[0] >= bb.minX && p[0] <= bb.maxX && p[1] >= bb.minY && p[1] <= bb.maxY
+    : (p) => {
+        const i = Math.floor((p[0] - x0) / c);
+        const j = Math.floor((p[1] - y0) / c);
+        return i >= 0 && j >= 0 && i < nx && j < ny && grid[j * nx + i] !== 2;
+      };
+  // row runs merged vertically into rectangles
+  const rects = [];
+  if (leaked) rects.push([bb.minX, bb.minY, bb.maxX, bb.maxY]);
+  else {
+    let open = new Map(); // "i0:i1" -> rect index
+    for (let j = 0; j < ny; j++) {
+      const next = new Map();
+      let i = 0;
+      while (i < nx) {
+        if (grid[j * nx + i] === 2) {
+          i++;
+          continue;
+        }
+        const s0 = i;
+        while (i < nx && grid[j * nx + i] !== 2) i++;
+        const key = `${s0}:${i}`;
+        if (open.has(key)) {
+          const r = rects[open.get(key)];
+          r[3] = y0 + (j + 1) * c;
+          next.set(key, open.get(key));
+        } else {
+          rects.push([x0 + s0 * c, y0 + j * c, x0 + i * c, y0 + (j + 1) * c]);
+          next.set(key, rects.length - 1);
+        }
+      }
+      open = next;
+    }
+  }
+  return { rects, area: leaked ? (bb.maxX - bb.minX) * (bb.maxY - bb.minY) : count * c * c, leaked, inside };
+}
+
+// Wall faces -> walls. Two face lines that are parallel, 5–50 cm apart and overlap form a wall.
+function pairWalls(segs) {
+  const walls = [];
+  const usedPair = new Set();
+  const paired = new Set();
+  for (let i = 0; i < segs.length; i++) {
+    const s = segs[i];
+    const cands = [];
+    for (let j = 0; j < segs.length; j++) {
+      if (i === j) continue;
+      const o = segs[j];
+      if (Math.abs(cross(s.u, o.u)) > 0.02) continue;
+      const d = Math.abs(cross(s.u, sub(o.a, s.a)));
+      if (d < 0.05 || d > 0.5) continue;
+      const t0 = dot(sub(o.a, s.a), s.u);
+      const t1 = dot(sub(o.b, s.a), s.u);
+      const lo = Math.max(0, Math.min(t0, t1));
+      const hi = Math.min(s.L, Math.max(t0, t1));
+      if (hi - lo < Math.max(0.25, 1.5 * d)) continue;
+      cands.push({ j, d, lo, hi });
+    }
+    cands.sort((p, q) => p.d - q.d);
+    const covered = [];
+    for (const c of cands) {
+      const over = covered.reduce((acc, [a, b]) => acc + Math.max(0, Math.min(b, c.hi) - Math.max(a, c.lo)), 0);
+      if (over > 0.7 * (c.hi - c.lo)) continue;
+      covered.push([c.lo, c.hi]);
+      const key = i < c.j ? `${i}:${c.j}` : `${c.j}:${i}`;
+      paired.add(i).add(c.j);
+      if (usedPair.has(key)) continue;
+      usedPair.add(key);
+      const o = segs[c.j];
+      const side = Math.sign(cross(s.u, sub(o.a, s.a))) || 1;
+      const n = [-s.u[1] * side, s.u[0] * side];
+      const a = add(add(s.a, mul(s.u, c.lo)), mul(n, c.d / 2));
+      const b = add(add(s.a, mul(s.u, c.hi)), mul(n, c.d / 2));
+      walls.push({ a, b, t: c.d, single: false });
+    }
+  }
+  let singles = 0;
+  for (let i = 0; i < segs.length; i++) {
+    if (paired.has(i) || segs[i].L < 0.6) continue;
+    walls.push({ a: segs[i].a, b: segs[i].b, t: 0.1, single: true });
+    singles++;
+  }
+  return { walls, singles };
+}
+
+// mapping: { layerName: kind }. opts: { scale, north } overrides.
+export function recognizePlan(doc, mapping, opts = {}) {
+  const kindOf = (layer) => mapping[layer] || 'ignore';
+  const symbolLayers = new Set(Object.keys(mapping).filter((l) => ['door', 'window'].includes(mapping[l])));
+  const ents = explode(doc, symbolLayers);
+  const det = opts.scale ? { scale: opts.scale, source: 'người dùng chọn' } : detectScale(doc, ents);
+  const k = det.scale;
+  const skew = opts.deskew === false ? 0 : dominantAngle(ents.filter((e) => kindOf(e.layer) === 'wall'));
+  const S = skew ? (p) => rot([p[0] * k, p[1] * k], -skew) : (p) => [p[0] * k, p[1] * k];
+  const warnings = [];
+
+  // wall faces
+  const segs = [];
+  for (const e of ents) {
+    if (kindOf(e.layer) !== 'wall') continue;
+    const pts = e.type === 'LINE' ? [e.a, e.b] : e.type === 'POLY' ? [...e.pts, ...(e.closed ? [e.pts[0]] : [])] : [];
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const a = S(pts[i]);
+      const b = S(pts[i + 1]);
+      const L = len(sub(b, a));
+      if (L < 0.02) continue;
+      segs.push({ a, b, L, u: norm(sub(b, a)) });
+    }
+  }
+  const { walls, singles } = pairWalls(segs);
+
+  // openings from door / window symbols
+  const openings = [];
+  let north = null;
+  for (const e of ents) {
+    if (e.type !== 'INSERT') continue;
+    if (isNorthName(e.name) && north == null) {
+      north = (((-e.rot + skew) % 360) + 360) % 360;
+      continue;
+    }
+    const kind = kindOf(e.layer);
+    if (kind !== 'door' && kind !== 'window') continue;
+    const ext = blockExtents(doc, e.name);
+    if (!ext) continue;
+    const w = (ext.maxX - ext.minX) * Math.abs(e.sx) * k;
+    if (w < 0.4 || w > 6) continue;
+    const ly = ext.minY <= 0 && ext.maxY >= 0 ? 0 : (ext.minY + ext.maxY) / 2;
+    const lc = [((ext.minX + ext.maxX) / 2) * e.sx, ly * e.sy];
+    const c = S(add(e.p, rot(lc, e.rot)));
+    const u = rot([1, 0], e.rot - skew);
+    const swing = kind === 'door' && ext.maxY > Math.abs(ext.minY) ? rot([0, Math.sign(e.sy) || 1], e.rot - skew) : null;
+    // nearest collinear wall gives the thickness
+    let best = null;
+    for (const wl of walls) {
+      const wu = norm(sub(wl.b, wl.a));
+      if (Math.abs(cross(wu, u)) > 0.1) continue;
+      const off = Math.abs(cross(wu, sub(c, wl.a)));
+      if (off > wl.t / 2 + 0.25) continue;
+      const t = dot(sub(c, wl.a), wu);
+      const L = len(sub(wl.b, wl.a));
+      const gap = t < 0 ? -t : t > L ? t - L : 0;
+      if (gap > w / 2 + 2.5) continue;
+      const score = off + gap * 0.1;
+      if (!best || score < best.score) best = { score, wl };
+    }
+    openings.push({ kind, c, u, w, t: best ? best.wl.t : kind === 'window' ? 0.3 : 0.15, swing, block: e.name, hosted: !!best });
+  }
+  const orphan = openings.filter((o) => !o.hosted).length;
+  if (orphan) warnings.push(`${orphan} cửa không nằm trên tường nào, vẫn dựng nhưng nên kiểm tra lại.`);
+
+  // cut openings out of walls drawn as continuous lines
+  const cutWalls = [];
+  for (const wl of walls) {
+    const wu = norm(sub(wl.b, wl.a));
+    const L = len(sub(wl.b, wl.a));
+    const cuts = [];
+    for (const o of openings) {
+      if (Math.abs(cross(wu, o.u)) > 0.1) continue;
+      if (Math.abs(cross(wu, sub(o.c, wl.a))) > wl.t / 2 + 0.05) continue;
+      const t = dot(sub(o.c, wl.a), wu);
+      cuts.push([t - o.w / 2, t + o.w / 2]);
+    }
+    cuts.sort((p, q) => p[0] - q[0]);
+    let t = 0;
+    for (const [c0, c1] of cuts) {
+      if (c1 <= 0 || c0 >= L) continue;
+      if (c0 > t + 0.02) cutWalls.push({ ...wl, a: add(wl.a, mul(wu, t)), b: add(wl.a, mul(wu, c0)) });
+      t = Math.max(t, c1);
+    }
+    if (t < L - 0.02) cutWalls.push({ ...wl, a: add(wl.a, mul(wu, t)), b: wl.b });
+  }
+
+  const closedPolys = (kind) =>
+    ents
+      .filter((e) => kindOf(e.layer) === kind)
+      .flatMap((e) => {
+        if (e.type === 'POLY' && e.pts.length >= 3) return [e.pts.map(S)];
+        if (e.type === 'CIRCLE') return [Array.from({ length: 12 }, (_, i) => S(add(e.c, rot([e.r, 0], i * 30))))];
+        return [];
+      });
+  const columns = closedPolys('column');
+  const cores = closedPolys('core');
+  const texts = ents.filter((e) => e.type === 'TEXT' && e.text).map((e) => ({ p: S(e.p), text: e.text, layer: e.layer, kind: kindOf(e.layer) }));
+
+  const areas = [];
+  for (const poly of closedPolys('area')) {
+    const area = polygonArea(poly);
+    if (area < 4) continue;
+    const inside = texts.filter((t) => pointInPolygon(t.p, poly));
+    const label =
+      inside.find((t) => /^[A-Z]{0,4}[-. ]?\d{1,4}[A-Z]?$/i.test(t.text.trim())) || inside.find((t) => t.kind === 'text' && t.text.length <= 12) || inside.find((t) => t.text.length <= 12);
+    areas.push({ name: label ? label.text.trim() : `Ô ${areas.length + 1}`, poly, area });
+  }
+
+  // footprint
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const wl of walls)
+    for (const p of [wl.a, wl.b]) {
+      minX = Math.min(minX, p[0]);
+      maxX = Math.max(maxX, p[0]);
+      minY = Math.min(minY, p[1]);
+      maxY = Math.max(maxY, p[1]);
+    }
+  if (!walls.length) warnings.push('Không tìm thấy tường. Kiểm tra lại lớp nào là tường trong bảng gán lớp.');
+  if (!areas.length && walls.length) {
+    warnings.push('Không có lớp ranh giới ô, tạm coi cả tầng là một ô cho thuê.');
+    const poly = [[minX, minY], [maxX, minY], [maxX, maxY], [minX, maxY]];
+    areas.push({ name: '01', poly, area: polygonArea(poly) });
+  }
+  if (singles) warnings.push(`${singles} tường vẽ một nét, dựng với độ dày 10 cm.`);
+  if (north == null) warnings.push('Không thấy mũi tên chỉ Bắc, dùng hướng nhập tay.');
+  if (opts.north != null) north = opts.north;
+  if (Math.abs(skew) > 0.01) warnings.unshift(`Bản vẽ bị xoay ${(+skew.toFixed(1)).toLocaleString('vi-VN')}°, đã tự xoay thẳng (hướng Bắc vẫn giữ đúng).`);
+  const footprint = walls.length ? footprintOf(cutWalls, openings, { minX, maxX, minY, maxY }) : null;
+  if (footprint?.leaked) warnings.push('Tường bao chưa khép kín, dùng hình chữ nhật bao ngoài làm sàn.');
+
+  // raw drawing lines for the 2D overlay (all visible layers, capped)
+  const lines2d = [];
+  for (const e of ents) {
+    if (kindOf(e.layer) === 'ignore' && !opts.keepAll) continue;
+    if (e.type === 'LINE') lines2d.push([S(e.a), S(e.b)]);
+    else if (e.type === 'POLY') for (let i = 0; i + 1 < e.pts.length + (e.closed ? 1 : 0); i++) lines2d.push([S(e.pts[i]), S(e.pts[(i + 1) % e.pts.length])]);
+    else if (e.type === 'INSERT') {
+      const b = doc.blocks.get(e.name);
+      if (!b) continue;
+      const xf = (p) => S(add(e.p, rot([(p[0] - b.base[0]) * e.sx, (p[1] - b.base[1]) * e.sy], e.rot)));
+      for (const be of b.entities) {
+        if (be.type === 'LINE') lines2d.push([xf(be.a), xf(be.b)]);
+        else if (be.type === 'ARC') {
+          let a1 = be.a1;
+          while (a1 < be.a0) a1 += 360;
+          const n = 8;
+          for (let s = 0; s < n; s++)
+            lines2d.push([xf(add(be.c, rot([be.r, 0], be.a0 + ((a1 - be.a0) * s) / n))), xf(add(be.c, rot([be.r, 0], be.a0 + ((a1 - be.a0) * (s + 1)) / n)))]);
+        }
+      }
+    }
+    if (lines2d.length > 60000) break;
+  }
+
+  return {
+    scale: k,
+    scaleSource: det.source,
+    walls: cutWalls,
+    openings,
+    columns,
+    cores,
+    areas,
+    texts,
+    lines2d,
+    bbox: { minX, maxX, minY, maxY, cx: (minX + maxX) / 2, cy: (minY + maxY) / 2 },
+    footprint,
+    deskew: skew,
+    north: north ?? 0,
+    northFound: !warnings.some((w) => w.startsWith('Không thấy mũi tên')) || opts.north != null,
+    stats: {
+      faces: segs.length,
+      walls: walls.length - singles,
+      singles,
+      doors: openings.filter((o) => o.kind === 'door').length,
+      windows: openings.filter((o) => o.kind === 'window').length,
+      columns: columns.length,
+      cores: cores.length,
+      areas: areas.length,
+      texts: texts.length,
+      unsupported: doc.unsupported,
+    },
+    warnings,
+  };
+}
+
+// ---------------------------------------------------------------- leasing analytics
+export function analyzeUnit(plan, unit, { day = '2026-12-22' } = {}) {
+  const poly = unit.poly;
+  const nearEdge = (p, tol) => poly.some((q, i) => distToSeg(p, q, poly[(i + 1) % poly.length]) < tol);
+  const center = [plan.bbox.cx, plan.bbox.cy];
+  const windows = [];
+  const doors = [];
+  for (const o of plan.openings) {
+    let n = [-o.u[1], o.u[0]];
+    if (o.kind === 'window') {
+      // outward: the side that is outside the floor footprint (falls back to "away from centre")
+      if (plan.footprint && !plan.footprint.leaked) {
+        if (plan.footprint.inside(add(o.c, mul(n, o.t / 2 + 0.4)))) n = mul(n, -1);
+      } else if (dot(sub(o.c, center), n) < 0) n = mul(n, -1);
+      if (!pointInPolygon(add(o.c, mul(n, -0.6)), poly)) continue;
+      windows.push({ ...o, n, bearing: trueBearing(n, plan.north) });
+    } else {
+      if (!nearEdge(o.c, 0.4)) continue;
+      // door normal pointing out of the unit; skip doors that do not cross the unit boundary
+      if (pointInPolygon(add(o.c, mul(n, 0.5)), poly)) n = mul(n, -1);
+      if (pointInPolygon(add(o.c, mul(n, 0.5)), poly) || !pointInPolygon(add(o.c, mul(n, -0.5)), poly)) continue;
+      doors.push({ ...o, n, bearing: trueBearing(n, plan.north) });
+    }
+  }
+  const facing = {};
+  for (const w of windows) {
+    const c = compass8(w.bearing);
+    facing[c] = (facing[c] || 0) + 1;
+  }
+  // direct sun through this unit's windows, hour by hour (no shading by neighbours)
+  const sunHours = { morning: 0, afternoon: 0 };
+  for (let h = 6; h <= 18; h += 0.5) {
+    const s = sunPosition(siteDate(day, h));
+    if (s.el < 5) continue;
+    const sv = [Math.sin(s.az * RAD), Math.cos(s.az * RAD)];
+    const hit = windows.some((w) => {
+      const wb = w.bearing * RAD;
+      return dot(sv, [Math.sin(wb), Math.cos(wb)]) > 0.17;
+    });
+    if (hit) sunHours[h < 12 ? 'morning' : 'afternoon'] += 0.5;
+  }
+  const core = plan.cores[0] ? polygonCentroid(plan.cores[0]) : center;
+  const entrance = doors[0] || null;
+  return {
+    area: unit.area,
+    windows: windows.length,
+    windowList: windows,
+    facing: Object.entries(facing).sort((a, b) => b[1] - a[1]),
+    entrance,
+    doors: doors.length,
+    sunHours,
+    toCore: entrance ? len(sub(entrance.c, core)) : len(sub(labelPoint(poly), core)),
+    seats: [Math.floor(unit.area / 10), Math.floor(unit.area / 7)],
+    glazing: windows.reduce((s, w) => s + w.w, 0),
+  };
+}

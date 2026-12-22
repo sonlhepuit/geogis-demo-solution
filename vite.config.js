@@ -24,6 +24,7 @@ export default defineConfig({
         report: resolve(root, 'demos/report/index.html'),
         odoo: resolve(root, 'demos/odoo/index.html'),
         sat: resolve(root, 'demos/sat/index.html'),
+        lease: resolve(root, 'demos/lease/index.html'),
       },
     },
   },

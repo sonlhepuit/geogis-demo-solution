@@ -372,6 +372,34 @@ export const SOLUTIONS = [
       ['Ảnh độ phân giải cao + AI nhận diện công trình; app kiểm tra hiện trường', 'enterprise'],
     ],
   },
+  {
+    id: 'lease',
+    code: 'M',
+    name: 'Leasing Twin',
+    short: 'Xem tầng, ô cho thuê 3D từ bản vẽ 2D',
+    href: 'demos/lease/',
+    accent: '#2e7dd1',
+    tags: ['bim', 'ai'],
+    shots: ['shots/lease-floor.jpg', 'shots/lease-building.jpg'],
+    highlights: ['Bản vẽ mặt bằng DXF → mô hình 3D tự động: tường, cửa, cửa sổ, cột, lõi', 'Toàn tòa → từng tầng → từng ô, stacking plan theo trạng thái', 'Hướng cửa, hướng nhìn, giờ nắng trực tiếp theo ngày', 'Đứng trong ô nhìn ra, link chia sẻ từng ô, đặt lịch xem', 'Nạp DXF của bạn, tự đoán vai trò từng lớp'],
+    problem:
+      'Khách thuê văn phòng muốn biết tầng đó trông thế nào, cửa quay hướng nào, có nắng chiều không, nhưng chủ tòa nhà chỉ có bản vẽ 2D, không có mô hình 3D; dẫn khách đi xem thực tế tốn thời gian.',
+    outcome:
+      'Bản vẽ mặt bằng có sẵn được dựng thành 3D trong vài phút; khách tự xem từng tầng, từng ô, hướng và nắng qua một đường link, đội cho thuê chỉ dẫn đi xem những khách đã thật sự quan tâm.',
+    audience: 'Chủ đầu tư, đơn vị quản lý và cho thuê tòa nhà văn phòng, trung tâm thương mại, nhà xưởng KCN; công ty môi giới',
+    proof: 'Bản demo đọc bản vẽ DXF thật (file mẫu tổng hợp, tải về được) bằng bộ nhận dạng chạy trên trình duyệt; dữ liệu cho thuê là mô phỏng.',
+    features: [
+      ['Đọc DXF (mm/cm/m), tự đoán vai trò từng lớp, ghép nét song song thành tường, đặt cửa theo ký hiệu', 'demo'],
+      ['Dựng 3D tầng: tường, cửa, ô kính, cột, lõi; xem lại bản vẽ 2D gốc', 'demo'],
+      ['Toàn tòa → tầng → ô, stacking plan, lọc ô trống theo diện tích', 'demo'],
+      ['Diện tích, hướng nhìn, hướng cửa, giờ nắng theo ngày, khoảng cách tới lõi thang', 'demo'],
+      ['Nhìn từ trong ô, link chia sẻ từng ô, đặt lịch xem thực tế', 'demo'],
+      ['Đọc DWG, PDF vector; ảnh scan mặt bằng → 3D bằng AI có người kiểm tra', 'poc'],
+      ['Bối cảnh thành phố thật, view thật từ cửa sổ, che nắng do nhà lân cận', 'poc'],
+      ['Tự bố trí bàn ghế, quét LiDAR / ảnh 360° từng ô', 'poc'],
+      ['Nhúng website cho thuê, đồng bộ CRM / phần mềm quản lý tòa nhà, nhiều tòa', 'enterprise'],
+    ],
+  },
 ];
 
 // Solutions in the pipeline: shown on the home page so the catalogue can grow.

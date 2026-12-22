@@ -1,0 +1,50 @@
+.lease .map-toolbar select { max-width: 120px; }
+.lease .map-toolbar .btn:disabled { opacity: 0.45; cursor: default; }
+.lease .sun-ctl { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; font-size: 13px; margin: 0; }
+.lease .chk { display: inline-flex; flex-direction: row; align-items: center; gap: 5px; font-weight: 600; margin: 0; }
+.sun-ctl input[type='date'] { width: auto; padding: 4px 6px; font-size: 12px; }
+.sun-ctl input[type='range'] { width: 120px; accent-color: #f2a93b; }
+.sun-ctl b { font-variant-numeric: tabular-nums; min-width: 42px; }
+.compass { right: 10px; bottom: 30px; display: flex; gap: 10px; align-items: center; max-width: 260px; }
+.lease .legend { right: auto; left: 10px; bottom: 30px; }
+.floor-tip { position: absolute; pointer-events: none; z-index: 7; padding: 6px 10px; }
+.lease-labels { position: absolute; inset: 0; pointer-events: none; }
+.unit-label { pointer-events: auto; cursor: pointer; display: flex; flex-direction: column; align-items: center; border: 1.5px solid #fff; border-radius: 9px; padding: 3px 8px; font: 600 11px var(--font); color: #fff; background: rgba(6, 17, 28, 0.78); line-height: 1.25; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25); }
+.unit-label b { font-size: 12px; }
+.unit-label.st-vacant { background: rgba(31, 122, 80, 0.92); }
+.unit-label.st-hold { background: rgba(176, 116, 18, 0.92); }
+.unit-label.st-leased { background: rgba(80, 90, 106, 0.85); }
+.unit-label.sel { outline: 3px solid #0fb5c2; transform: scale(1.12); }
+.st-pill { color: #fff; font-weight: 700; }
+.st-pill.st-vacant { background: #2f9e6b; }
+.st-pill.st-hold { background: #e0a030; }
+.st-pill.st-leased { background: #8d97a8; }
+.stacking { display: flex; flex-direction: column; gap: 3px; }
+.stk-row { display: flex; gap: 4px; align-items: stretch; }
+.stk-row.cur .stk-fl { background: var(--brand); color: #fff; }
+.stk-fl { width: 34px; flex: none; border: 0; border-radius: 6px; background: var(--surface-2); font: 700 11px var(--font); color: var(--ink-2); cursor: pointer; }
+.stk-fl.pod { display: grid; place-items: center; cursor: default; }
+.stk-cells { flex: 1; display: flex; gap: 3px; min-width: 0; }
+.stk-cell { flex-basis: 0; min-width: 0; border: 0; border-radius: 5px; padding: 5px 2px; font: 600 10.5px var(--font); color: #fff; cursor: pointer; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.stk-cell.st-vacant { background: #2f9e6b; }
+.stk-cell.st-hold { background: #e0a030; }
+.stk-cell.st-leased { background: #a3acba; }
+.stk-cell.dim { opacity: 0.22; }
+.stk-cell.sel { outline: 2.5px solid #0fb5c2; outline-offset: 1px; }
+.stk-cell.pod { flex: 1; background: var(--surface-2); color: var(--muted); cursor: default; text-align: center; }
+.stk-cell:hover:not(.pod) { filter: brightness(1.1); }
+.pipe-steps { list-style: none; counter-reset: s; padding: 0; margin: 0; display: grid; gap: 6px; }
+.pipe-steps li { counter-increment: s; position: relative; padding: 6px 10px 6px 38px; background: var(--surface-2); border-radius: var(--radius-s); font-size: 13px; display: flex; flex-direction: column; }
+.pipe-steps li::before { content: counter(s); position: absolute; left: 10px; top: 8px; width: 20px; height: 20px; border-radius: 50%; background: #2e7dd1; color: #fff; font: 700 11px/20px var(--font); text-align: center; }
+.pipe-steps li span { color: var(--muted); font-size: 12px; }
+.map-table { max-height: 240px; overflow: auto; margin-top: 6px; border: 1px solid var(--line); border-radius: var(--radius-s); }
+.map-table select { padding: 3px 4px; font-size: 12px; width: auto; }
+@media (max-width: 860px) {
+  .lease .map-toolbar { right: 10px; gap: 4px; padding: 6px 8px; }
+  .lease .map-toolbar .tb-sep, .lease #btn-fit, .lease .sun-ctl input[type='date'] { display: none; }
+  .compass { bottom: 10px; }
+  .compass .small { display: none; }
+  .sun-ctl input[type='range'] { width: 90px; }
+}
+.no-webgl { max-width: 420px; padding: 18px; display: flex; flex-direction: column; gap: 8px; text-align: left; font-size: 14px; }
+.no-webgl code { font-size: 12px; background: var(--surface-2); padding: 6px 8px; border-radius: 6px; word-break: break-all; }
