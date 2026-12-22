@@ -8,7 +8,10 @@
 .compass { right: 10px; bottom: 30px; display: flex; gap: 10px; align-items: center; max-width: 260px; }
 .lease .legend { right: auto; left: 10px; bottom: 30px; }
 .floor-tip { position: absolute; pointer-events: none; z-index: 7; padding: 6px 10px; }
-.lease-labels { position: absolute; inset: 0; pointer-events: none; }
+.lease-labels { position: absolute; inset: 0; pointer-events: none; z-index: 1; overflow: hidden; }
+.lease .overlay-card { z-index: 6; }
+.lease.touring .legend, .lease.touring .compass, .lease.touring .sun-legend { opacity: 0; pointer-events: none; }
+.lease .legend, .lease .compass, .lease .sun-legend { transition: opacity 0.3s; }
 .unit-label { pointer-events: auto; cursor: pointer; display: flex; flex-direction: column; align-items: center; border: 1.5px solid #fff; border-radius: 9px; padding: 3px 8px; font: 600 11px var(--font); color: #fff; background: rgba(6, 17, 28, 0.78); line-height: 1.25; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25); }
 .unit-label b { font-size: 12px; }
 .unit-label.st-vacant { background: rgba(31, 122, 80, 0.92); }
@@ -48,3 +51,22 @@
 }
 .no-webgl { max-width: 420px; padding: 18px; display: flex; flex-direction: column; gap: 8px; text-align: left; font-size: 14px; }
 .no-webgl code { font-size: 12px; background: var(--surface-2); padding: 6px 8px; border-radius: 6px; word-break: break-all; }
+
+.fit-card .fit-num { display: flex; align-items: center; gap: 10px; margin: 8px 0 6px; }
+.fit-card .fit-num b { font-size: 34px; line-height: 1; color: #2e7dd1; font-variant-numeric: tabular-nums; }
+.fit-card .fit-num span { font-size: 12px; color: var(--muted); line-height: 1.3; }
+.fit-card .seg button { padding: 4px 9px; }
+.sun-legend { left: 10px; bottom: 180px; width: 190px; padding: 8px 10px; }
+.sun-bar { height: 10px; border-radius: 5px; margin: 6px 0 3px; background: linear-gradient(90deg, rgba(120,150,200,.35), #fff0a0 8%, #ffc446 30%, #f67828 58%, #d63228); }
+.caption { position: absolute; left: 50%; bottom: 34px; transform: translateX(-50%); z-index: 8; width: min(620px, calc(100% - 40px)); padding: 14px 20px; border-radius: 14px; background: rgba(8, 18, 30, 0.84); color: #fff; backdrop-filter: blur(6px); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3); display: flex; flex-direction: column; gap: 4px; animation: cap-in 0.45s ease; pointer-events: none; }
+.caption b { font-size: 17px; }
+.caption span { font-size: 14px; opacity: 0.88; }
+@keyframes cap-in { from { opacity: 0; transform: translate(-50%, 10px); } to { opacity: 1; transform: translate(-50%, 0); } }
+.lease #btn-tour[aria-pressed='true'] { background: #d64545; }
+@media (max-width: 860px) {
+  .lease #btn-sunmap, .lease #btn-extrude { display: none; }
+  .sun-legend { bottom: 90px; }
+  .caption { bottom: 12px; padding: 10px 14px; }
+  .caption b { font-size: 15px; }
+}
+.lease .map-toolbar .btn[aria-pressed='true']:hover { background: var(--brand); color: #fff; filter: brightness(1.08); }

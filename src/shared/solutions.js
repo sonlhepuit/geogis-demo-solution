@@ -381,7 +381,7 @@ export const SOLUTIONS = [
     accent: '#2e7dd1',
     tags: ['bim', 'ai'],
     shots: ['shots/lease-floor.jpg', 'shots/lease-building.jpg'],
-    highlights: ['Bản vẽ mặt bằng DXF → mô hình 3D tự động: tường, cửa, cửa sổ, cột, lõi', 'Toàn tòa → từng tầng → từng ô, stacking plan theo trạng thái', 'Hướng cửa, hướng nhìn, giờ nắng trực tiếp theo ngày', 'Đứng trong ô nhìn ra, link chia sẻ từng ô, đặt lịch xem', 'Nạp DXF của bạn, tự đoán vai trò từng lớp'],
+    highlights: ['Bản vẽ mặt bằng DXF → mô hình 3D tự động: tường, cửa, cửa sổ, cột, lõi', 'Toàn tòa → bóc từng tầng → từng ô, stacking plan theo trạng thái', 'Tự bố trí bàn ghế, ước số chỗ ngồi theo mật độ', 'Bản đồ nắng trên sàn, chạy một ngày, tòa nhà lên đèn buổi tối', 'Chế độ trình diễn tự động cho buổi giới thiệu khách'],
     problem:
       'Khách thuê văn phòng muốn biết tầng đó trông thế nào, cửa quay hướng nào, có nắng chiều không, nhưng chủ tòa nhà chỉ có bản vẽ 2D, không có mô hình 3D; dẫn khách đi xem thực tế tốn thời gian.',
     outcome:
@@ -394,9 +394,11 @@ export const SOLUTIONS = [
       ['Toàn tòa → tầng → ô, stacking plan, lọc ô trống theo diện tích', 'demo'],
       ['Diện tích, hướng nhìn, hướng cửa, giờ nắng theo ngày, khoảng cách tới lõi thang', 'demo'],
       ['Nhìn từ trong ô, link chia sẻ từng ô, đặt lịch xem thực tế', 'demo'],
+      ['Tự bố trí bàn ghế 3 mức mật độ, ước số chỗ ngồi; bản đồ giờ nắng trên sàn', 'demo'],
+      ['Chế độ trình diễn tự động, mô phỏng ngày/đêm', 'demo'],
       ['Đọc DWG, PDF vector; ảnh scan mặt bằng → 3D bằng AI có người kiểm tra', 'poc'],
       ['Bối cảnh thành phố thật, view thật từ cửa sổ, che nắng do nhà lân cận', 'poc'],
-      ['Tự bố trí bàn ghế, quét LiDAR / ảnh 360° từng ô', 'poc'],
+      ['Phương án fit-out đầy đủ (phòng họp, pantry), quét LiDAR / ảnh 360° từng ô', 'poc'],
       ['Nhúng website cho thuê, đồng bộ CRM / phần mềm quản lý tòa nhà, nhiều tòa', 'enterprise'],
     ],
   },

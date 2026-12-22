@@ -43,9 +43,13 @@
           <span class="tb-sep"></span>
           <button class="btn btn-ghost btn-sm" id="btn-2d" aria-pressed="false">Bản vẽ 2D</button>
           <button class="btn btn-ghost btn-sm" id="btn-extrude">▶ Dựng 3D</button>
+          <button class="btn btn-ghost btn-sm" id="btn-sunmap" aria-pressed="false">☀ Bản đồ nắng</button>
           <button class="btn btn-ghost btn-sm" id="btn-fit">Nhìn toàn bộ</button>
           <span class="tb-sep"></span>
           <label class="sun-ctl" title="Mô phỏng nắng"><span>☀</span><input type="date" id="day" aria-label="Ngày" /><input type="range" id="hour" min="5" max="19" step="0.25" aria-label="Giờ" /><b id="hour-label">15:00</b></label>
+          <button class="btn btn-ghost btn-sm" id="play-day" title="Chạy một ngày">▶</button>
+          <span class="tb-sep"></span>
+          <button class="btn btn-primary btn-sm" id="btn-tour">🎬 Trình diễn</button>
         </div>
         <div class="overlay-card compass" id="compass">
           <svg viewBox="0 0 64 64" width="64" height="64" aria-hidden="true">
@@ -59,6 +63,8 @@
           <div class="small"><b id="heading">–</b><br /><span class="muted" id="sun-info"></span><br /><span class="muted" id="site"></span></div>
         </div>
         <div class="overlay-card legend" id="legend"></div>
+        <div class="overlay-card sun-legend" id="sun-legend" hidden><b class="small">Giờ nắng trực tiếp / ngày</b><div class="sun-bar"></div><div class="row between small muted"><span>0</span><span>2</span><span>4</span><span>7+ h</span></div></div>
+        <div class="caption" id="caption" hidden></div>
         <div class="floor-tip overlay-card small" id="tip" hidden></div>
         <div class="loading" id="loading"><div style="text-align: center"><div class="spinner"></div><span>Đang đọc bản vẽ DXF và dựng 3D…</span></div></div>
       </section>

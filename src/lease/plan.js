@@ -1066,3 +1066,166 @@ export function analyzeUnit(plan, unit, { day = '2026-12-22' } = {}) {
     glazing: windows.reduce((s, w) => s + w.w, 0),
   };
 }
+
+// ---------------------------------------------------------------- fit-out (desk layout)
+export const OPENING = { sill: 0.6, head: 2.7 };
+export const DENSITY = {
+  airy: { label: 'Thoáng', along: 1.6, aisle: 1.6 },
+  std: { label: 'Tiêu chuẩn', along: 1.4, aisle: 1.2 },
+  dense: { label: 'Dày', along: 1.2, aisle: 0.9 },
+};
+
+// Bench layout: pairs of facing desks with chairs, benches run along the longer side of the unit,
+// a cross aisle every 4 desks. Keeps clear of walls, facade, columns, core and door swings.
+// Returns { pairs: [{ c, horiz, w }], seats }.
+export function fitOut(plan, unit, density = 'std') {
+  // a denser setting must never give fewer seats than a sparser one (grid alignment can make it so):
+  // if a more spacious layout fits more desks, use it
+  const order = Object.keys(DENSITY);
+  const upto = Math.max(0, order.indexOf(density));
+  let best = null;
+  for (let i = 0; i <= upto; i++) {
+    const r = layoutDesks(plan, unit, DENSITY[order[i]]);
+    if (!best || r.length > best.length) best = r;
+  }
+  return { pairs: best, seats: best.length * 2, density };
+}
+
+function layoutDesks(plan, unit, D) {
+  const poly = unit.poly;
+  const xs = poly.map((p) => p[0]);
+  const ys = poly.map((p) => p[1]);
+  const bb = { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
+  const horiz = bb.maxX - bb.minX >= bb.maxY - bb.minY;
+  const deskD = 0.7;
+  const chair = 0.75;
+  const halfB = deskD + chair;
+  const pitchB = 2 * halfB + D.aisle;
+  const near = (p, q) => len(sub(p, q));
+  const segs = [
+    ...plan.walls.map((w) => [w.a, w.b, w.t / 2 + 0.3]),
+    ...plan.openings.filter((o) => o.kind === 'window').map((o) => [sub(o.c, mul(o.u, o.w / 2)), add(o.c, mul(o.u, o.w / 2)), o.t / 2 + 0.25]),
+  ].filter(([a, b]) => {
+    // only walls near this unit matter
+    const m = mul(add(a, b), 0.5);
+    const r = len(sub(b, a)) / 2 + 2;
+    return m[0] > bb.minX - r && m[0] < bb.maxX + r && m[1] > bb.minY - r && m[1] < bb.maxY + r;
+  });
+  const doors = plan.openings.filter((o) => o.kind === 'door').map((o) => [o.c, o.w / 2 + 1.1]);
+  const solids = [...plan.columns, ...plan.cores];
+  const ok = (p) =>
+    pointInPolygon(p, poly) &&
+    segs.every(([a, b, r]) => distToSeg(p, a, b) >= r) &&
+    doors.every(([c, r]) => near(p, c) >= r) &&
+    !solids.some((s) => pointInPolygon(p, s) || s.some((q, i) => distToSeg(p, q, s[(i + 1) % s.length]) < 0.3));
+  const cellOk = (c, w) => {
+    const ha = w / 2;
+    // sample points no further apart than the thinnest obstacle band (0.6 m), so thin walls cannot slip between them
+    for (let i = 0; i <= 4; i++)
+      for (let j = 0; j <= 6; j++) {
+        const da = -ha + (i * 2 * ha) / 4;
+        const db = -halfB + (j * 2 * halfB) / 6;
+        if (!ok(horiz ? [c[0] + da, c[1] + db] : [c[0] + db, c[1] + da])) return false;
+      }
+    return true;
+  };
+  const [a0, a1] = horiz ? [bb.minX, bb.maxX] : [bb.minY, bb.maxY];
+  const [b0, b1] = horiz ? [bb.minY, bb.maxY] : [bb.minX, bb.maxX];
+  let best = [];
+  for (const oa of [0, 0.25, 0.5, 0.75])
+    for (const ob of [0, 0.2, 0.4, 0.6, 0.8]) {
+      const list = [];
+      for (let b = b0 + ob * pitchB + halfB; b + halfB <= b1; b += pitchB) {
+        for (let i = 0; ; i++) {
+          const a = a0 + oa * D.along + D.along / 2 + i * D.along + Math.floor(i / 4) * 1.1;
+          if (a + D.along / 2 > a1) break;
+          const c = horiz ? [a, b] : [b, a];
+          if (cellOk(c, D.along)) list.push({ c, horiz, w: D.along });
+        }
+      }
+      if (list.length > best.length) best = list;
+    }
+  return best;
+}
+
+// ---------------------------------------------------------------- sun map
+// Direct-sun hours on a grid over the floor, at desk height, for one day. Rays toward the sun are cast
+// in plan; a cell is lit when the first thing the ray meets is a window and the ray passes the glass
+// between sill and head height. Neighbouring buildings are not considered.
+export function sunMap(plan, day, { step = 0.5, from = 6, to = 18, dt = 0.5, height = 0.75 } = {}) {
+  const bb = plan.bbox;
+  const nx = Math.max(1, Math.ceil((bb.maxX - bb.minX) / step));
+  const ny = Math.max(1, Math.ceil((bb.maxY - bb.minY) / step));
+  const segs = [];
+  const push = (a, b, win) => segs.push(a[0], a[1], b[0], b[1], win);
+  for (const w of plan.walls) push(w.a, w.b, 0);
+  for (const s of [...plan.columns, ...plan.cores]) s.forEach((q, i) => push(q, s[(i + 1) % s.length], 0));
+  for (const o of plan.openings) if (o.kind === 'window') push(sub(o.c, mul(o.u, o.w / 2)), add(o.c, mul(o.u, o.w / 2)), 1);
+  const S = new Float64Array(segs);
+  const n = S.length / 5;
+  const times = [];
+  for (let h = from; h <= to + 1e-9; h += dt) {
+    const s = sunPosition(siteDate(day, h));
+    if (s.el < 2) continue;
+    const b = (s.az + plan.north) * RAD;
+    times.push([Math.sin(b), Math.cos(b), Math.tan(s.el * RAD)]);
+  }
+  const hours = new Float32Array(nx * ny);
+  const inside = new Uint8Array(nx * ny);
+  const inFp = plan.footprint && !plan.footprint.leaked ? plan.footprint.inside : () => true;
+  let max = 0;
+  for (let j = 0; j < ny; j++)
+    for (let i = 0; i < nx; i++) {
+      const px = bb.minX + (i + 0.5) * step;
+      const py = bb.minY + (j + 0.5) * step;
+      if (!inFp([px, py])) continue;
+      inside[j * nx + i] = 1;
+      let lit = 0;
+      for (const [vx, vy, tanEl] of times) {
+        let tMin = Infinity;
+        let win = 0;
+        for (let k = 0; k < n; k++) {
+          const ax = S[k * 5];
+          const ay = S[k * 5 + 1];
+          const sx = S[k * 5 + 2] - ax;
+          const sy = S[k * 5 + 3] - ay;
+          const den = vx * sy - vy * sx;
+          if (den > -1e-9 && den < 1e-9) continue;
+          const qx = ax - px;
+          const qy = ay - py;
+          const t = (qx * sy - qy * sx) / den;
+          if (t <= 1e-4 || t >= tMin) continue;
+          const u = (qx * vy - qy * vx) / den;
+          if (u < 0 || u > 1) continue;
+          tMin = t;
+          win = S[k * 5 + 4];
+        }
+        if (win) {
+          const z = height + tMin * tanEl;
+          if (z > OPENING.sill && z < OPENING.head) lit += dt;
+        }
+      }
+      hours[j * nx + i] = lit;
+      if (lit > max) max = lit;
+    }
+  return { nx, ny, step, minX: bb.minX, minY: bb.minY, hours, inside, max, day };
+}
+
+// Average sun hours and share of the unit with more than `glare` hours of direct sun.
+export function sunStats(map, poly, glare = 2) {
+  let cells = 0;
+  let sum = 0;
+  let hot = 0;
+  let lit = 0;
+  for (let j = 0; j < map.ny; j++)
+    for (let i = 0; i < map.nx; i++) {
+      const k = j * map.nx + i;
+      if (!map.inside[k]) continue;
+      if (!pointInPolygon([map.minX + (i + 0.5) * map.step, map.minY + (j + 0.5) * map.step], poly)) continue;
+      cells++;
+      sum += map.hours[k];
+      if (map.hours[k] > 0) lit++;
+      if (map.hours[k] > glare) hot++;
+    }
+  return cells ? { avg: sum / cells, litShare: lit / cells, hotShare: hot / cells } : { avg: 0, litShare: 0, hotShare: 0 };
+}

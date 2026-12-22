@@ -1,7 +1,7 @@
 // Offline checks for the Leasing Twin DXF -> plan pipeline (src/lease/plan.js).
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { sampleDxf, parseDxf, layerSummary, recognizePlan, analyzeUnit, sunPosition, siteDate, compass8 } from '../src/lease/plan.js';
+import { sampleDxf, parseDxf, layerSummary, recognizePlan, analyzeUnit, sunPosition, siteDate, compass8, fitOut, sunMap, sunStats, pointInPolygon, distToSeg } from '../src/lease/plan.js';
 
 const mappingOf = (doc) => Object.fromEntries(layerSummary(doc).map((l) => [l.name, l.kind]));
 
@@ -95,4 +95,26 @@ for (const a of pm.areas) assert.equal(analyzeUnit(pm, a).doors, 1, `${a.name} e
 const wing = analyzeUnit(pm, pm.areas.find((a) => a.name === 'VP-706'));
 assert.ok(wing.facing.some(([d]) => d === 'Tây'), 'inner-corner facade of the L faces west');
 console.log(`messy: ${pm.stats.walls}+${pm.stats.singles} walls, ${pm.stats.doors} doors, ${pm.stats.windows} windows, footprint ${pm.footprint.area.toFixed(0)} m², deskew ${pm.deskew.toFixed(1)}°`);
+// fit-out: seats grow with density, desks stay inside the unit and clear of walls and doors
+for (const u of pm.areas) {
+  const [airy, std, dense] = ['airy', 'std', 'dense'].map((d) => fitOut(pm, u, d));
+  assert.ok(airy.seats <= std.seats && std.seats <= dense.seats, `${u.name} density order ${airy.seats}/${std.seats}/${dense.seats}`);
+  if (u.area > 100) assert.ok(std.seats >= u.area / 9 && std.seats <= u.area / 4, `${u.name} plausible seats ${std.seats} for ${u.area.toFixed(0)} m²`);
+  for (const p of std.pairs) {
+    assert.ok(pointInPolygon(p.c, u.poly));
+    assert.ok(pm.walls.every((w) => distToSeg(p.c, w.a, w.b) > 0.5), 'desk centre clear of walls');
+    assert.ok(pm.openings.filter((o) => o.kind === 'door').every((o) => Math.hypot(p.c[0] - o.c[0], p.c[1] - o.c[1]) > 1.2), 'clear of doors');
+  }
+}
+// sun map: December, the south-facing units get sun, the north-facing ones do not
+const smDec = sunMap(pm, '2026-12-22');
+const sNorth = sunStats(smDec, pm.areas.find((a) => a.name === 'VP-702').poly);
+const sSouth = sunStats(smDec, pm.areas.find((a) => a.name === 'VP-703').poly);
+assert.equal(sNorth.litShare, 0, 'north facade has no direct sun in December');
+assert.ok(sSouth.litShare > 0.3 && sSouth.avg > 0.5, `south units get sun ${sSouth.litShare} / ${sSouth.avg}`);
+// in June the sun is high: much less penetration through south windows than in December
+const smJun = sunMap(pm, '2026-06-21');
+const sSouthJun = sunStats(smJun, pm.areas.find((a) => a.name === 'VP-703').poly);
+assert.ok(sSouthJun.avg < sSouth.avg, `June ${sSouthJun.avg} < December ${sSouth.avg}`);
+console.log(`fit-out VP-703: ${fitOut(pm, pm.areas.find((a) => a.name === 'VP-703')).seats} seats; sun VP-703 Dec ${sSouth.avg.toFixed(1)} h vs Jun ${sSouthJun.avg.toFixed(1)} h`);
 console.log('lease tests passed');

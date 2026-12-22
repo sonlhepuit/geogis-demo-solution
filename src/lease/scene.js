@@ -1,13 +1,15 @@
-// Leasing Twin 3D scene: building stack -> floor -> unit, sun light, 2D drawing overlay.
+// Leasing Twin 3D scene: building stack -> floor -> unit, sun and sky, night lights, exploded floors,
+// desk fit-out, sun map, 2D drawing overlay.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { sunPosition, siteDate, labelPoint } from './plan.js';
+import { sunPosition, siteDate, labelPoint, OPENING } from './plan.js';
 
 export const WALL_H = 3.0;
-const SILL = 0.6;
-const HEAD = 2.7;
+const SILL = OPENING.sill;
+const HEAD = OPENING.head;
 const DOOR_H = 2.25;
 const RAD = Math.PI / 180;
 
@@ -18,24 +20,34 @@ export const STATUS = {
 };
 
 const M = {
-  wall: new THREE.MeshStandardMaterial({ color: 0xf3f1ec, roughness: 0.9 }),
-  wallExt: new THREE.MeshStandardMaterial({ color: 0xdfe3e8, roughness: 0.8 }),
-  core: new THREE.MeshStandardMaterial({ color: 0x9aa4b2, roughness: 0.9 }),
-  column: new THREE.MeshStandardMaterial({ color: 0xc7ccd4, roughness: 0.8 }),
-  slab: new THREE.MeshStandardMaterial({ color: 0xe9ecef, roughness: 0.95 }),
-  floor: new THREE.MeshStandardMaterial({ color: 0xd9d4c9, roughness: 0.95 }),
-  glass: new THREE.MeshStandardMaterial({ color: 0x8fc4e8, transparent: true, opacity: 0.35, roughness: 0.1, metalness: 0.1, depthWrite: false }),
+  wall: new THREE.MeshStandardMaterial({ color: 0xf4f2ee, roughness: 0.92 }),
+  wallExt: new THREE.MeshStandardMaterial({ color: 0xd9dee5, roughness: 0.8 }),
+  core: new THREE.MeshStandardMaterial({ color: 0x8e98a6, roughness: 0.85 }),
+  column: new THREE.MeshStandardMaterial({ color: 0xc9ced6, roughness: 0.75 }),
+  slab: new THREE.MeshStandardMaterial({ color: 0xcfd4da, roughness: 0.8 }),
+  floor: new THREE.MeshStandardMaterial({ color: 0xd8d1c4, roughness: 0.9 }),
+  glass: new THREE.MeshStandardMaterial({ color: 0x9fcbe8, transparent: true, opacity: 0.3, roughness: 0.05, metalness: 0.3, depthWrite: false }),
   door: new THREE.MeshStandardMaterial({ color: 0xa8743f, roughness: 0.7 }),
-  shell: new THREE.MeshStandardMaterial({ color: 0x7fb2d6, transparent: true, opacity: 0.55, roughness: 0.2, metalness: 0.2 }),
-  shellHover: new THREE.MeshStandardMaterial({ color: 0x0fb5c2, transparent: true, opacity: 0.8, roughness: 0.2, emissive: 0x05434a }),
-  podium: new THREE.MeshStandardMaterial({ color: 0xcfc8bb, roughness: 0.9 }),
-  context: new THREE.MeshStandardMaterial({ color: 0xe4e6ea, roughness: 0.95 }),
-  ground: new THREE.MeshStandardMaterial({ color: 0xdde3d6, roughness: 1 }),
-  road: new THREE.MeshStandardMaterial({ color: 0xb9bec6, roughness: 1 }),
+  mullion: new THREE.MeshStandardMaterial({ color: 0x2f3a46, roughness: 0.45, metalness: 0.6 }),
+  podium: new THREE.MeshStandardMaterial({ color: 0xc8bfb0, roughness: 0.85 }),
+  podiumGlass: new THREE.MeshStandardMaterial({ color: 0x31475c, roughness: 0.1, metalness: 0.7, emissive: 0x000000 }),
+  context: new THREE.MeshStandardMaterial({ color: 0xe2e4e8, roughness: 0.9, emissive: 0x000000 }),
+  ground: new THREE.MeshStandardMaterial({ color: 0xd3dbc9, roughness: 1 }),
+  plaza: new THREE.MeshStandardMaterial({ color: 0xe6e1d8, roughness: 0.95 }),
+  road: new THREE.MeshStandardMaterial({ color: 0x9aa1ab, roughness: 1 }),
+  canopy: new THREE.MeshStandardMaterial({ color: 0x6d9a58, roughness: 0.9, flatShading: true }),
+  trunk: new THREE.MeshStandardMaterial({ color: 0x7a5c44, roughness: 1 }),
+  desk: new THREE.MeshStandardMaterial({ color: 0xeadfce, roughness: 0.6 }),
+  chair: new THREE.MeshStandardMaterial({ color: 0x3a4351, roughness: 0.7 }),
+  screen: new THREE.MeshStandardMaterial({ color: 0x15191f, roughness: 0.3, metalness: 0.4, emissive: 0x000000 }),
 };
+const SHELL = { color: 0x6b9cc2, opacity: 0.62 };
 const LINE2D = new THREE.LineBasicMaterial({ color: 0x1b4f8a });
 const ARC = new THREE.LineBasicMaterial({ color: 0x8a5a2b });
-const tileMat = (c, sel) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: sel ? 0.75 : 0.42, depthWrite: false, side: THREE.DoubleSide });
+const tileMat = (c, sel) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: sel ? 0.6 : 0.32, depthWrite: false, side: THREE.DoubleSide });
+const ease = (k) => (k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2);
+const lerp = (a, b, k) => a + (b - a) * k;
+const mixHex = (a, b, k) => new THREE.Color(a).lerp(new THREE.Color(b), Math.max(0, Math.min(1, k)));
 
 function rng(seed) {
   let a = seed >>> 0;
@@ -55,22 +67,35 @@ export class LeaseScene {
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.05;
     container.append(this.renderer.domElement);
     this.labels = new CSS2DRenderer();
     this.labels.domElement.className = 'lease-labels';
     container.append(this.labels.domElement);
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0xdbe7f2);
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environmentIntensity = 0.55;
+    this.sky = document.createElement('canvas');
+    this.sky.width = 2;
+    this.sky.height = 256;
+    this.skyTex = new THREE.CanvasTexture(this.sky);
+    this.skyTex.colorSpace = THREE.SRGBColorSpace;
+    this.scene.background = this.skyTex;
+    this.scene.fog = new THREE.Fog(0xe6eef5, 260, 900);
+
     this.camera = new THREE.PerspectiveCamera(42, 1, 0.1, 3000);
     this.camera.position.set(120, 90, 140);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
     this.controls.maxPolarAngle = Math.PI * 0.495;
+    this.controls.autoRotateSpeed = 0.6;
 
-    this.hemi = new THREE.HemisphereLight(0xffffff, 0x9aa59a, 1.3);
+    this.hemi = new THREE.HemisphereLight(0xffffff, 0x8f9a8a, 0.9);
     this.scene.add(this.hemi);
-    this.sun = new THREE.DirectionalLight(0xfff3df, 2.4);
+    this.sun = new THREE.DirectionalLight(0xfff1dc, 2.4);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
     this.sun.shadow.bias = -0.0004;
@@ -82,19 +107,23 @@ export class LeaseScene {
     this.buildGround();
 
     this.mode = 'building';
-    this.floorObjs = new Map(); // floor number -> shell mesh
+    this.floorObjs = new Map(); // floor number -> group (slab, shell, mullions)
     this.detail = new Map(); // plan key -> {group, walls, lines}
     this.tiles = new THREE.Group();
     this.scene.add(this.tiles);
+    this.extras = new THREE.Group(); // desks, sun map
+    this.scene.add(this.extras);
     this.onPickFloor = () => {};
     this.onPickUnit = () => {};
     this.onHover = () => {};
-    this.anim = null;
+    this.onInteract = () => {};
+    this.anims = new Map();
+    this.night = 0;
     this.resize();
     new ResizeObserver(() => this.resize()).observe(container);
     this.wirePointer();
     const loop = (t) => {
-      if (this.anim) this.anim(t);
+      for (const [k, fn] of this.anims) if (fn(t) === true) this.anims.delete(k);
       this.controls.update();
       this.renderer.render(this.scene, this.camera);
       this.labels.render(this.scene, this.camera);
@@ -112,32 +141,51 @@ export class LeaseScene {
     this.camera.updateProjectionMatrix();
   }
 
+  // run fn(t) every frame until it returns true; a new animation with the same key replaces the old one
+  animate(key, ms, step, done) {
+    const t0 = performance.now();
+    this.anims.set(key, (t) => {
+      const k = Math.min(1, Math.max(0, (t - t0) / ms));
+      step(k);
+      if (k >= 1) {
+        done?.();
+        return true;
+      }
+      return false;
+    });
+  }
+
   buildGround() {
-    const g = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), M.ground);
+    const g = new THREE.Mesh(new THREE.PlaneGeometry(1600, 1600), M.ground);
     g.rotation.x = -Math.PI / 2;
-    g.position.y = -0.05;
+    g.position.y = -0.06;
     g.receiveShadow = true;
     this.world.add(g);
-    for (const [w, d, x, z] of [[900, 16, 0, -48], [16, 900, -60, 0]]) {
+    const plaza = new THREE.Mesh(new THREE.PlaneGeometry(96, 84), M.plaza);
+    plaza.rotation.x = -Math.PI / 2;
+    plaza.position.y = -0.04;
+    plaza.receiveShadow = true;
+    this.world.add(plaza);
+    for (const [w, d, x, z] of [[1600, 16, 0, -50], [16, 1600, -62, 0]]) {
       const r = new THREE.Mesh(new THREE.PlaneGeometry(w, d), M.road);
       r.rotation.x = -Math.PI / 2;
-      r.position.set(x, -0.02, z);
+      r.position.set(x, -0.03, z);
       r.receiveShadow = true;
       this.world.add(r);
     }
     // neighbouring blocks (simulated) so that views and shadows have some context
     const rand = rng(7);
     const ctx = new THREE.Group();
-    for (let i = 0; i < 46; i++) {
+    for (let i = 0; i < 70; i++) {
       const a = rand() * Math.PI * 2;
-      const r = 70 + rand() * 230;
+      const r = 75 + rand() * 330;
       const x = Math.cos(a) * r;
       const z = Math.sin(a) * r;
-      if (Math.abs(z + 48) < 20 || Math.abs(x + 60) < 20) continue;
-      if (x > -10 && z > -10 && r < 200) continue; // keep the default camera view clear
+      if (Math.abs(z + 50) < 22 || Math.abs(x + 62) < 22) continue;
+      if (x > -10 && z > -10 && r < 220) continue; // keep the default camera view clear
       const w = 14 + rand() * 30;
       const d = 14 + rand() * 30;
-      const h = 8 + rand() * rand() * 90;
+      const h = 8 + rand() * rand() * 95;
       const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), M.context);
       b.position.set(x, h / 2, z);
       b.rotation.y = (rand() - 0.5) * 0.3;
@@ -145,14 +193,35 @@ export class LeaseScene {
       ctx.add(b);
     }
     this.world.add(ctx);
+    // street trees
+    const spots = [];
+    for (let s = -380; s <= 380; s += 11) {
+      if (Math.abs(s + 62) > 14) spots.push([s, -50 - 11], [s, -50 + 11]);
+      if (Math.abs(s + 50) > 14) spots.push([-62 - 11, s], [-62 + 11, s]);
+    }
+    for (let s = -40; s <= 40; s += 10) spots.push([s, 40], [46, s]);
+    const canopy = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(2.4, 0), M.canopy, spots.length);
+    const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.18, 0.25, 3, 6), M.trunk, spots.length);
+    const m4 = new THREE.Matrix4();
+    const tr = rng(11);
+    spots.forEach(([x, z], i) => {
+      const s = 0.8 + tr() * 0.5;
+      m4.compose(new THREE.Vector3(x, 3 + 2.2 * s, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, tr() * 6, 0)), new THREE.Vector3(s, s * 1.15, s));
+      canopy.setMatrixAt(i, m4);
+      m4.makeTranslation(x, 1.5, z);
+      trunk.setMatrixAt(i, m4);
+    });
+    canopy.castShadow = trunk.castShadow = true;
+    this.world.add(canopy, trunk);
   }
 
   // building = { floors: [{ n, elev, h, key, podium }], plans: { key: plan }, name }
   setBuilding(building) {
-    for (const o of [...this.floorObjs.values()]) o.parent?.remove(o);
-    this.floorObjs.clear();
+    this.anims.clear();
+    this.clearExtras();
     for (const d of this.detail.values()) this.scene.remove(d.group);
     this.detail.clear();
+    this.floorObjs.clear();
     this.building?.root && this.scene.remove(this.building.root);
     this.building = building;
     const root = new THREE.Group();
@@ -161,46 +230,62 @@ export class LeaseScene {
     const ref = Object.values(building.plans)[0];
     this.origin = [ref.bbox.cx, ref.bbox.cy];
     const geoCache = new Map();
+    const lit = rng(29);
     for (const f of building.floors) {
       const plan = building.plans[f.key];
-      const b = plan.bbox;
-      const W = b.maxX - b.minX;
-      const D = b.maxY - b.minY;
-      const [x, z] = this.to3(b.cx, b.cy);
       if (f.podium) {
-        const m = new THREE.Mesh(new THREE.BoxGeometry(W + 8, f.h, D + 8), M.podium);
-        m.position.set(x, f.elev + f.h / 2, z);
-        m.castShadow = m.receiveShadow = true;
-        root.add(m);
+        const pod = new THREE.Group();
+        const base = new THREE.Mesh(this.footprintGeom(plan, 0, f.h, 4), M.podium);
+        const glassBand = new THREE.Mesh(this.footprintGeom(plan, 0.4, f.h * 0.55, 4.05), M.podiumGlass);
+        base.castShadow = base.receiveShadow = glassBand.receiveShadow = true;
+        pod.add(base, glassBand);
+        pod.position.y = f.elev;
+        root.add(pod);
         continue;
       }
-      const g = new THREE.Group();
-      if (!geoCache.has(f.key)) geoCache.set(f.key, { slab: this.footprintGeom(plan, 0, 0.3, 0.2), shell: this.footprintGeom(plan, 0.3, f.h - 0.3, -0.05) });
+      if (!geoCache.has(f.key)) {
+        geoCache.set(f.key, {
+          slab: this.footprintGeom(plan, 0, 0.3, 0.2),
+          shell: this.footprintGeom(plan, 0.3, f.h - 0.3, -0.05),
+          mullions: this.perimeter(plan, 1.5),
+        });
+      }
       const gc = geoCache.get(f.key);
+      const g = new THREE.Group();
       const slab = new THREE.Mesh(gc.slab, M.slab);
       slab.castShadow = slab.receiveShadow = true;
-      const shell = new THREE.Mesh(gc.shell, M.shell);
+      const mat = new THREE.MeshStandardMaterial({ color: SHELL.color, transparent: true, opacity: SHELL.opacity, roughness: 0.06, metalness: 0.55, emissive: 0x000000 });
+      const shell = new THREE.Mesh(gc.shell, mat);
       shell.castShadow = true;
       shell.userData.floor = f.n;
-      g.add(slab, shell);
+      const mul = new THREE.InstancedMesh(new THREE.BoxGeometry(0.1, f.h - 0.3, 0.1), M.mullion, gc.mullions.length);
+      const m4 = new THREE.Matrix4();
+      gc.mullions.forEach(([x, z], i) => {
+        m4.makeTranslation(x, 0.3 + (f.h - 0.3) / 2, z);
+        mul.setMatrixAt(i, m4);
+      });
+      g.add(slab, shell, mul);
       g.position.set(0, f.elev, 0);
-      g.userData = { floor: f.n, shell };
+      const r = lit();
+      g.userData = { floor: f.n, shell, baseY: f.elev, lifted: false, lit: r < 0.22 ? 0.05 : 0.45 + lit() * 0.6, hl: false };
       root.add(g);
       this.floorObjs.set(f.n, g);
     }
     const top = building.floors[building.floors.length - 1];
-    const crown = new THREE.Mesh(this.footprintGeom(building.plans[top.key], top.elev + top.h, 1.2, 0.1), M.podium);
-    crown.castShadow = true;
-    root.add(crown);
+    const crown = new THREE.Mesh(this.footprintGeom(building.plans[top.key], top.elev + top.h, 1.4, 0.15), M.podium);
+    const plant = new THREE.Mesh(this.footprintGeom(building.plans[top.key], top.elev + top.h + 1.4, 2.6, -6), M.core);
+    crown.castShadow = plant.castShadow = true;
+    root.add(crown, plant);
     for (const [key, plan] of Object.entries(building.plans)) this.detail.set(key, this.buildDetail(plan));
-    this.height = top.elev + top.h + 3;
+    this.height = top.elev + top.h + 4;
+    this.applyNight();
   }
 
   // Box geometry following the floor footprint (L/U shapes), from y0 to y0 + h, inflated by `grow` metres.
   footprintGeom(plan, y0, h, grow = 0) {
-    const rects = plan.footprint?.rects?.length ? plan.footprint.rects : [[plan.bbox.minX, plan.bbox.minY, plan.bbox.maxX, plan.bbox.maxY]];
+    const rects = this.rects(plan);
     const parts = rects.map(([ax, ay, bx, by]) => {
-      const gm = new THREE.BoxGeometry(bx - ax + 2 * grow, h, by - ay + 2 * grow);
+      const gm = new THREE.BoxGeometry(Math.max(0.1, bx - ax + 2 * grow), h, Math.max(0.1, by - ay + 2 * grow));
       const [x, z] = this.to3((ax + bx) / 2, (ay + by) / 2);
       gm.translate(x, y0 + h / 2, z);
       return gm;
@@ -208,6 +293,36 @@ export class LeaseScene {
     const merged = parts.length === 1 ? parts[0] : mergeGeometries(parts);
     if (parts.length > 1) parts.forEach((p) => p.dispose());
     return merged;
+  }
+
+  rects(plan) {
+    return plan.footprint?.rects?.length ? plan.footprint.rects : [[plan.bbox.minX, plan.bbox.minY, plan.bbox.maxX, plan.bbox.maxY]];
+  }
+
+  // Mullion positions along the outer edge of the footprint, every `step` metres (three.js x/z).
+  perimeter(plan, step) {
+    const inside = plan.footprint && !plan.footprint.leaked ? plan.footprint.inside : () => false;
+    const out = [];
+    for (const [ax, ay, bx, by] of this.rects(plan)) {
+      const edges = [
+        [[ax, ay], [bx, ay], [0, -1]],
+        [[bx, ay], [bx, by], [1, 0]],
+        [[bx, by], [ax, by], [0, 1]],
+        [[ax, by], [ax, ay], [-1, 0]],
+      ];
+      for (const [p, q, n] of edges) {
+        const L = Math.hypot(q[0] - p[0], q[1] - p[1]);
+        const ux = (q[0] - p[0]) / L;
+        const uy = (q[1] - p[1]) / L;
+        for (let s = step / 2; s < L; s += step) {
+          const x = p[0] + ux * s - n[0] * 0.03;
+          const y = p[1] + uy * s - n[1] * 0.03;
+          if (inside([x + n[0] * 0.4, y + n[1] * 0.4])) continue; // inner edge between two rectangles
+          out.push(this.to3(x, y));
+        }
+      }
+    }
+    return out;
   }
 
   to3(x, y) {
@@ -220,7 +335,6 @@ export class LeaseScene {
     const walls = new THREE.Group();
     const flat = new THREE.Group();
     group.add(walls, flat);
-    const b = plan.bbox;
     const slab = new THREE.Mesh(this.footprintGeom(plan, -0.3, 0.3, 0.2), M.floor);
     slab.receiveShadow = true;
     flat.add(slab);
@@ -237,7 +351,7 @@ export class LeaseScene {
     for (const w of plan.walls) {
       const L = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]);
       if (L < 0.03) continue;
-      walls.add(box(L, WALL_H, w.t, w.a, w.b, 0, w.t >= 0.25 ? M.wallExt : M.wall));
+      walls.add(box(L, WALL_H, w.t, w.a, w.b, 0, w.t >= 0.2 ? M.wallExt : M.wall));
     }
     for (const o of plan.openings) {
       const a = [o.c[0] - (o.u[0] * o.w) / 2, o.c[1] - (o.u[1] * o.w) / 2];
@@ -248,25 +362,29 @@ export class LeaseScene {
         const g = box(o.w, HEAD - SILL, Math.max(0.04, o.t * 0.25), a, b2, SILL, M.glass);
         g.castShadow = false;
         walls.add(g);
+        const fr = box(0.06, HEAD - SILL, o.t * 0.5, [o.c[0] - o.u[0] * 0.03, o.c[1] - o.u[1] * 0.03], [o.c[0] + o.u[0] * 0.03, o.c[1] + o.u[1] * 0.03], SILL, M.mullion);
+        walls.add(fr);
       } else {
         walls.add(box(o.w, WALL_H - DOOR_H, o.t, a, b2, DOOR_H, M.wall));
         const th = box(o.w, 0.02, o.t, a, b2, 0.01, M.door);
         th.castShadow = false;
         flat.add(th);
         if (o.swing) {
-          // swing arc on the floor, like the plan symbol
           const pts = [];
           const hinge = a;
+          const r = o.w > 1 ? o.w / 2 : o.w;
           for (let s = 0; s <= 12; s++) {
             const ang = (s / 12) * (Math.PI / 2);
             const v = [o.u[0] * Math.cos(ang) + o.swing[0] * Math.sin(ang), o.u[1] * Math.cos(ang) + o.swing[1] * Math.sin(ang)];
-            const r = o.w > 1 ? o.w / 2 : o.w;
             const [x, z] = this.to3(hinge[0] + v[0] * r, hinge[1] + v[1] * r);
             pts.push(new THREE.Vector3(x, 0.03, z));
           }
           const [hx, hz] = this.to3(hinge[0], hinge[1]);
           pts.push(new THREE.Vector3(hx, 0.03, hz));
           flat.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), ARC));
+          // door leaf, open at 90°
+          const leafEnd = [hinge[0] + o.swing[0] * r, hinge[1] + o.swing[1] * r];
+          walls.add(box(r, 2.1, 0.04, hinge, leafEnd, 0, M.door));
         }
       }
     }
@@ -300,13 +418,10 @@ export class LeaseScene {
   showBuilding() {
     this.mode = 'building';
     this.current = null;
-    for (const [, g] of this.floorObjs) {
-      g.visible = true;
-      g.userData.shell.visible = true;
-      g.userData.shell.material = M.shell;
-    }
+    this.clearExtras();
     for (const d of this.detail.values()) d.group.visible = false;
     this.clearTiles();
+    this.settleFloors(Infinity);
     this.fitBuilding();
   }
 
@@ -317,19 +432,58 @@ export class LeaseScene {
     this.flyTo(new THREE.Vector3(0, (this.height || 60) * 0.42, 0), new THREE.Vector3(h * 1.25, h * 0.8, h * 1.45));
   }
 
-  showFloor(n, units, { fly = true } = {}) {
+  // Floors above `n` fly up and fade out ("peeling" the building open); the others come back down.
+  settleFloors(n) {
+    const moves = [];
+    for (const [fn, g] of this.floorObjs) {
+      const want = fn > n ? 'lift' : 'rest';
+      const mat = g.userData.shell.material;
+      if (want === 'lift' && !g.userData.lifted) {
+        g.userData.lifted = true;
+        const dy = 26 + (fn - n) * 3.2;
+        moves.push((k) => {
+          g.position.y = g.userData.baseY + ease(k) * dy;
+          mat.opacity = SHELL.opacity * (1 - k);
+          g.children[0].visible = g.children[2].visible = k < 0.6;
+          if (k >= 1) g.visible = false;
+        });
+      } else if (want === 'rest' && g.userData.lifted) {
+        g.userData.lifted = false;
+        const from = g.position.y;
+        g.visible = true;
+        moves.push((k) => {
+          g.position.y = lerp(from, g.userData.baseY, ease(k));
+          mat.opacity = SHELL.opacity * k;
+          g.children[0].visible = g.children[2].visible = k > 0.4;
+        });
+      } else if (want === 'rest') {
+        g.visible = true;
+      }
+    }
+    if (moves.length) this.animate('floors', 950, (k) => moves.forEach((f) => f(k)));
+  }
+
+  showFloor(n, units, { fly = true, grow = true } = {}) {
     const f = this.building.floors.find((x) => x.n === n);
     if (!f || f.podium) return;
+    const changed = this.current?.n !== n;
     this.mode = 'floor';
     this.current = f;
-    for (const [fn, g] of this.floorObjs) {
-      g.visible = fn < n;
-      g.userData.shell.material = M.shell;
-    }
+    this.clearExtras();
+    this.settleFloors(n);
+    const own = this.floorObjs.get(n);
+    if (own) own.visible = false;
     for (const [key, d] of this.detail) {
       d.group.visible = key === f.key;
       d.group.position.y = f.elev + 0.3;
       d.walls.scale.y = 1;
+      d.walls.visible = true;
+      d.lines.visible = false;
+    }
+    const d = this.detail.get(f.key);
+    if (grow && changed && d) {
+      d.walls.scale.y = 0.02;
+      this.animate('grow', 750, (k) => (d.walls.scale.y = Math.max(0.02, ease(k))));
     }
     this.setTiles(f, units);
     if (fly) this.fitFloor();
@@ -342,6 +496,17 @@ export class LeaseScene {
     const s = Math.max(b.maxX - b.minX, b.maxY - b.minY);
     const y = f.elev;
     this.flyTo(new THREE.Vector3(0, y, 0), new THREE.Vector3(s * 0.55, y + s * 0.85, s * 0.75));
+  }
+
+  focusUnit(unit) {
+    const f = this.current;
+    if (!f) return;
+    const lp = labelPoint(unit.poly);
+    const [x, z] = this.to3(lp[0], lp[1]);
+    const xs = unit.poly.map((p) => p[0]);
+    const ys = unit.poly.map((p) => p[1]);
+    const s = Math.max(12, Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+    this.flyTo(new THREE.Vector3(x, f.elev, z), new THREE.Vector3(x + s * 0.7, f.elev + s * 1.05, z + s * 0.9), 1100);
   }
 
   clearTiles() {
@@ -377,7 +542,129 @@ export class LeaseScene {
       lab.position.set(x, f.elev + 1.2, z);
       this.tiles.add(m, lab);
       this.tileById.set(u.id, m);
+      if (sel) {
+        // glowing outline around the selected unit
+        const pts = u.poly.map((p) => {
+          const [px, pz] = this.to3(p[0], p[1]);
+          return new THREE.Vector3(px, f.elev + 0.4, pz);
+        });
+        pts.push(pts[0].clone());
+        const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0x0fd3e0 }));
+        this.tiles.add(line);
+        const t0 = performance.now();
+        this.anims.set('pulse', (t) => {
+          if (!line.parent) return true;
+          m.material.opacity = 0.42 + 0.2 * Math.sin((t - t0) / 260);
+          return false;
+        });
+      }
     }
+  }
+
+  clearExtras() {
+    for (const c of [...this.extras.children]) {
+      c.geometry?.dispose();
+      if (c.material?.map) c.material.map.dispose();
+      this.extras.remove(c);
+    }
+    this.desks = null;
+    this.sunLayer = null;
+  }
+
+  // desk pairs from fitOut(): two desks, two chairs, two screens per pair
+  setDesks(fit) {
+    if (this.desks) {
+      this.desks.forEach((m) => {
+        m.geometry.dispose();
+        this.extras.remove(m);
+      });
+      this.desks = null;
+    }
+    const f = this.current;
+    if (!f || !fit?.pairs.length) return;
+    const n = fit.pairs.length * 2;
+    const top = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.04, 0.7), M.desk, n);
+    const leg = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.7, 0.04), M.desk, n);
+    const seat = new THREE.InstancedMesh(new THREE.BoxGeometry(0.5, 0.08, 0.5), M.chair, n);
+    const back = new THREE.InstancedMesh(new THREE.BoxGeometry(0.5, 0.5, 0.06), M.chair, n);
+    const scr = new THREE.InstancedMesh(new THREE.BoxGeometry(0.56, 0.34, 0.03), M.screen, n);
+    const base = f.elev + 0.3;
+    const m4 = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    let k = 0;
+    for (const p of fit.pairs) {
+      for (const side of [1, -1]) {
+        // plan offsets across the bench (perpendicular to its axis)
+        const off = (d) => (p.horiz ? [p.c[0], p.c[1] + side * d] : [p.c[0] + side * d, p.c[1]]);
+        const yaw = (p.horiz ? 0 : Math.PI / 2) + (side > 0 ? 0 : Math.PI);
+        q.setFromEuler(new THREE.Euler(0, yaw, 0));
+        const put = (mesh, d, y, sx = p.w * 0.96) => {
+          const [x, z] = this.to3(...off(d));
+          m4.compose(new THREE.Vector3(x, base + y, z), q, new THREE.Vector3(sx, 1, 1));
+          mesh.setMatrixAt(k, m4);
+        };
+        put(top, 0.35, 0.74);
+        put(leg, 0.02, 0.37);
+        put(scr, 0.16, 0.98, 1);
+        put(seat, 0.98, 0.46, 1);
+        put(back, 1.22, 0.75, 1);
+        k++;
+      }
+    }
+    this.desks = [top, leg, seat, back, scr];
+    for (const m of this.desks) {
+      m.castShadow = true;
+      m.receiveShadow = true;
+      m.instanceMatrix.needsUpdate = true;
+      this.extras.add(m);
+    }
+  }
+
+  // sun map from sunMap(): coloured texture laid on the floor
+  setSunMap(map) {
+    if (this.sunLayer) {
+      this.sunLayer.geometry.dispose();
+      this.sunLayer.material.map.dispose();
+      this.extras.remove(this.sunLayer);
+      this.sunLayer = null;
+    }
+    const f = this.current;
+    if (!f || !map) return;
+    const data = new Uint8Array(map.nx * map.ny * 4);
+    const stops = [
+      [0.5, [255, 240, 160, 120]],
+      [2, [255, 196, 70, 165]],
+      [4, [246, 120, 40, 190]],
+      [7, [214, 50, 40, 210]],
+    ];
+    const col = (h) => {
+      if (h <= 0) return [120, 150, 200, 34];
+      if (h <= stops[0][0]) return stops[0][1];
+      for (let i = 1; i < stops.length; i++) {
+        if (h <= stops[i][0]) {
+          const k = (h - stops[i - 1][0]) / (stops[i][0] - stops[i - 1][0]);
+          return stops[i][1].map((v, j) => lerp(stops[i - 1][1][j], v, k));
+        }
+      }
+      return stops[stops.length - 1][1];
+    };
+    for (let i = 0; i < map.nx * map.ny; i++) {
+      const c = map.inside[i] ? col(map.hours[i]) : [0, 0, 0, 0];
+      data.set(c.map(Math.round), i * 4);
+    }
+    const tex = new THREE.DataTexture(data, map.nx, map.ny, THREE.RGBAFormat);
+    tex.magFilter = THREE.LinearFilter;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    const W = map.nx * map.step;
+    const H = map.ny * map.step;
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false }));
+    mesh.rotation.x = -Math.PI / 2;
+    const [x, z] = this.to3(map.minX + W / 2, map.minY + H / 2);
+    mesh.position.set(x, f.elev + 0.37, z);
+    mesh.renderOrder = 3;
+    this.sunLayer = mesh;
+    this.extras.add(mesh);
   }
 
   setOverlay2D(on) {
@@ -395,15 +682,16 @@ export class LeaseScene {
     d.walls.visible = true;
     d.walls.scale.y = 0.001;
     const t0 = performance.now() + 600;
-    this.anim = (t) => {
+    this.anims.set('grow', (t) => {
       const k = Math.min(1, Math.max(0, (t - t0) / 1800));
       d.walls.scale.y = Math.max(0.001, 1 - Math.pow(1 - k, 3));
       if (k >= 1) {
-        this.anim = null;
         d.lines.visible = false;
         done?.();
+        return true;
       }
-    };
+      return false;
+    });
   }
 
   insideView(unit, look) {
@@ -416,16 +704,13 @@ export class LeaseScene {
   }
 
   flyTo(target, pos, ms = 1000) {
-    const t0 = performance.now();
     const fromT = this.controls.target.clone();
     const fromP = this.camera.position.clone();
-    this.anim = (t) => {
-      const k = Math.min(1, (t - t0) / ms);
-      const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+    this.animate('cam', ms, (k) => {
+      const e = ease(k);
       this.controls.target.lerpVectors(fromT, target, e);
       this.camera.position.lerpVectors(fromP, pos, e);
-      if (k >= 1) this.anim = null;
-    };
+    });
   }
 
   // true-north bearing of where the camera looks, for the compass overlay
@@ -443,19 +728,51 @@ export class LeaseScene {
     const dir = new THREE.Vector3(Math.sin(b) * Math.cos(el), Math.sin(el), -Math.cos(b) * Math.cos(el));
     const focus = this.current ? new THREE.Vector3(0, this.current.elev, 0) : new THREE.Vector3(0, (this.height || 60) * 0.4, 0);
     this.sun.target.position.copy(focus);
-    this.sun.position.copy(focus).addScaledVector(dir, 220);
-    const span = this.current ? 40 : 130;
+    this.sun.position.copy(focus).addScaledVector(dir, 260);
+    const span = this.current ? 42 : 140;
     const cam = this.sun.shadow.camera;
     cam.left = cam.bottom = -span;
     cam.right = cam.top = span;
     cam.near = 1;
-    cam.far = 500;
+    cam.far = 600;
     cam.updateProjectionMatrix();
-    const day01 = Math.max(0, Math.min(1, s.el / 12));
+
+    const day01 = Math.max(0, Math.min(1, s.el / 14));
+    const dusk = Math.max(0, 1 - Math.abs(s.el - 3) / 9); // golden hour around sunrise / sunset
     this.sun.intensity = 2.6 * day01;
-    this.hemi.intensity = 0.35 + 1.0 * Math.max(0.15, day01);
-    this.scene.background.setRGB(0.1 + 0.76 * day01, 0.14 + 0.77 * day01, 0.22 + 0.73 * day01);
+    this.sun.color = mixHex(0xfff1dc, 0xffa060, dusk * 0.8);
+    this.hemi.intensity = lerp(0.09, 0.95, day01) + (this.current ? lerp(0.35, 0.25, day01) : 0);
+    this.scene.environmentIntensity = lerp(0.03, 0.55, day01);
+    // sky gradient
+    const night = Math.max(0, Math.min(1, (2 - s.el) / 8));
+    const top = mixHex(mixHex(0x6fa6dc, 0x4d5d8f, dusk), 0x070d1c, night);
+    const hor = mixHex(mixHex(0xe7eff6, 0xf5b37a, dusk), 0x18233a, night);
+    const ctx = this.sky.getContext('2d');
+    const gr = ctx.createLinearGradient(0, 0, 0, 256);
+    gr.addColorStop(0, `#${top.getHexString()}`);
+    gr.addColorStop(0.62, `#${hor.getHexString()}`);
+    gr.addColorStop(1, `#${hor.getHexString()}`);
+    ctx.fillStyle = gr;
+    ctx.fillRect(0, 0, 2, 256);
+    this.skyTex.needsUpdate = true;
+    this.scene.fog.color.copy(hor);
+    this.night = Math.max(0, Math.min(1, (6 - s.el) / 10));
+    this.applyNight();
     return s;
+  }
+
+  // office floors light up after sunset (brightness varies per floor)
+  applyNight() {
+    const k = this.night || 0;
+    for (const g of this.floorObjs.values()) {
+      const mat = g.userData.shell.material;
+      if (g.userData.hl) continue;
+      mat.emissive.setHex(0xffd08a).multiplyScalar(k * g.userData.lit * 1.15);
+      mat.color.setHex(SHELL.color).multiplyScalar(1 - 0.8 * k);
+    }
+    M.podiumGlass.emissive.setHex(0xffc88a).multiplyScalar(k * 0.7);
+    M.context.emissive.setHex(0x2a3550).multiplyScalar(k * 0.6);
+    M.screen.emissive.setHex(0x6aa8ff).multiplyScalar(0.15 + k * 0.6);
   }
 
   // ---------------------------------------------------------------- picking
@@ -465,23 +782,25 @@ export class LeaseScene {
     const el = this.renderer.domElement;
     let down = null;
     let hover = null;
+    const shells = () => [...this.floorObjs.values()].filter((g) => g.visible && !g.userData.lifted).map((g) => g.userData.shell);
     const pick = (e) => {
       const r = el.getBoundingClientRect();
       ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
       ray.setFromCamera(ndc, this.camera);
       if (this.mode === 'building') {
-        const shells = [...this.floorObjs.values()].filter((g) => g.visible).map((g) => g.userData.shell);
-        const hit = ray.intersectObjects(shells, false)[0];
+        const hit = ray.intersectObjects(shells(), false)[0];
         return hit ? { floor: hit.object.userData.floor } : null;
       }
-      const tiles = [...this.tileById.values()];
-      const hit = ray.intersectObjects(tiles, false)[0];
+      const hit = ray.intersectObjects([...this.tileById.values()], false)[0];
       if (hit) return { unit: hit.object.userData.unit };
-      const shells = [...this.floorObjs.values()].filter((g) => g.visible).map((g) => g.userData.shell);
-      const h2 = ray.intersectObjects(shells, false)[0];
+      const h2 = ray.intersectObjects(shells(), false)[0];
       return h2 ? { floor: h2.object.userData.floor } : null;
     };
-    el.addEventListener('pointerdown', (e) => (down = [e.clientX, e.clientY]));
+    el.addEventListener('pointerdown', (e) => {
+      down = [e.clientX, e.clientY];
+      this.onInteract();
+    });
+    el.addEventListener('wheel', () => this.onInteract(), { passive: true });
     el.addEventListener('pointerup', (e) => {
       if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;
       const p = pick(e);
@@ -493,15 +812,26 @@ export class LeaseScene {
       const p = this.mode === 'building' ? pick(e) : null;
       const f = p?.floor ?? null;
       if (f === hover) return;
-      if (hover != null) this.floorObjs.get(hover)?.userData.shell && (this.floorObjs.get(hover).userData.shell.material = M.shell);
+      if (hover != null) this.highlightFloor(hover, false);
       hover = f;
-      if (f != null) this.floorObjs.get(f).userData.shell.material = M.shellHover;
+      if (f != null) this.highlightFloor(f, true);
       el.style.cursor = f != null ? 'pointer' : '';
       this.onHover(f, e);
     });
   }
 
+  highlightFloor(n, on) {
+    const g = this.floorObjs.get(n);
+    if (!g) return;
+    g.userData.hl = on;
+    const mat = g.userData.shell.material;
+    if (on) {
+      mat.color.setHex(0x22c7d4);
+      mat.emissive.setHex(0x0a6d75);
+    } else this.applyNight();
+  }
+
   setFloorHighlight(floors) {
-    for (const [n, g] of this.floorObjs) g.userData.shell.material = floors.has(n) ? M.shellHover : M.shell;
+    for (const [n] of this.floorObjs) this.highlightFloor(n, floors.has(n));
   }
 }

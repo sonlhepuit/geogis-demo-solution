@@ -2,7 +2,7 @@ import '../shared/styles.css';
 import '../lighting/lighting.css';
 import './lease.css';
 import { mountChrome, packagePanelHTML, wireTabs, toast, downloadBlob, esc, fmt, lockedButton } from '../shared/layout.js';
-import { sampleDxf, parseDxf, layerSummary, recognizePlan, analyzeUnit, compass8, KINDS, SITE } from './plan.js';
+import { sampleDxf, parseDxf, layerSummary, recognizePlan, analyzeUnit, compass8, KINDS, SITE, fitOut, sunMap, sunStats, DENSITY } from './plan.js';
 import { LeaseScene, STATUS } from './scene.js';
 
 mountChrome({ active: 'lease' });
@@ -38,6 +38,23 @@ const state = {
   onlyVacant: false,
   minArea: 0,
   upload: null, // { name, doc, layers }
+  density: 'std',
+  showDesks: true,
+  sunMapOn: false,
+  playing: false,
+  tour: null,
+};
+const fitCache = new Map();
+const sunCache = new Map();
+const getFit = (u) => {
+  const k = `${state.building.name}|${u.key}|${u.label}|${state.density}`;
+  if (!fitCache.has(k)) fitCache.set(k, fitOut(state.building.plans[u.key], u, state.density));
+  return fitCache.get(k);
+};
+const getSunMap = (key) => {
+  const k = `${state.building.name}|${key}|${state.day}`;
+  if (!sunCache.has(k)) sunCache.set(k, sunMap(state.building.plans[key], state.day));
+  return sunCache.get(k);
 };
 
 // Without WebGL (some embedded/sandboxed browsers, GPU disabled) three.js cannot start: say so instead of spinning forever.
@@ -114,6 +131,7 @@ function goBuilding() {
   state.floor = null;
   state.overlay = false;
   scene.showBuilding();
+  $('sun-legend').hidden = true;
   $('floor-sel').value = '';
   renderAll();
   applySun();
@@ -128,8 +146,18 @@ function goFloor(n, { fly = true } = {}) {
   scene.setTiles(scene.current, units, state.unit);
   $('floor-sel').value = String(n);
   state.planKey = scene.current.key;
+  refreshExtras();
   renderAll();
   applySun();
+}
+
+// desks for the selected unit and the sun map, both drawn on the open floor
+function refreshExtras() {
+  if (state.floor == null || !scene.current) return;
+  scene.setSunMap(state.sunMapOn ? getSunMap(scene.current.key) : null);
+  const u = state.unit && state.units.get(state.unit);
+  scene.setDesks(u && u.floor === state.floor && state.showDesks ? getFit(u) : null);
+  $('sun-legend').hidden = !state.sunMapOn;
 }
 
 function selectUnit(id, { tab = true, fly = false } = {}) {
@@ -138,7 +166,8 @@ function selectUnit(id, { tab = true, fly = false } = {}) {
   state.unit = id;
   if (state.floor !== u.floor) goFloor(u.floor);
   else scene.setTiles(scene.current, floorUnits(u.floor), id);
-  if (fly) scene.fitFloor();
+  refreshExtras();
+  if (fly !== null) scene.focusUnit(u);
   history.replaceState(null, '', `#u=${encodeURIComponent(id)}`);
   renderAll();
   if (tab) showTab('unit');
@@ -194,6 +223,11 @@ function renderToolbar() {
   $('btn-2d').disabled = !inFloor;
   $('btn-extrude').disabled = !inFloor;
   $('btn-2d').setAttribute('aria-pressed', String(state.overlay));
+  $('btn-sunmap').disabled = !inFloor;
+  $('btn-sunmap').setAttribute('aria-pressed', String(state.sunMapOn && inFloor));
+  $('play-day').textContent = state.playing ? '⏸' : '▶';
+  $('btn-tour').setAttribute('aria-pressed', String(!!state.tour));
+  $('btn-tour').textContent = state.tour ? '■ Dừng trình diễn' : '🎬 Trình diễn';
   $('floor-up').disabled = $('floor-down').disabled = !state.building;
 }
 
@@ -277,25 +311,33 @@ function renderUnit() {
   }
   const plan = state.building.plans[u.key];
   const a = analyzeUnit(plan, u, { day: state.day });
+  const fit = getFit(u);
+  const sm = sunStats(getSunMap(u.key), u.poly);
   const facing = a.facing.map(([d, n]) => `${d} (${n})`).join(', ') || 'Không có cửa sổ';
   const sunTotal = a.sunHours.morning + a.sunHours.afternoon;
   const tips = [];
   if (a.sunHours.afternoon >= 2) tips.push('Có nắng chiều chiếu trực tiếp: nên tính rèm hoặc kính Low-E, máy lạnh công suất lớn hơn.');
   if (a.facing.some(([d]) => d === 'Bắc' || d === 'Đông Bắc' || d === 'Tây Bắc') && sunTotal < 1.5) tips.push('Ánh sáng tán xạ đều, hợp làm khu làm việc tập trung.');
   if (a.facing.length >= 2) tips.push(`Ô góc, nhìn ${a.facing.length} hướng.`);
+  if (sm.hotShare > 0.12) tips.push(`${fmt(sm.hotShare * 100)}% diện tích có nắng trực tiếp trên 2 giờ: nên chừa khoảng sát kính, xoay màn hình vuông góc với cửa sổ.`);
   host.innerHTML = `
     <div class="block row between"><div><h3 style="margin:0">Ô ${esc(u.id)}</h3><span class="small muted">Tầng ${u.floor} · mặt bằng kiểu ${esc(u.key)}</span></div><span class="pill st-pill st-${u.status}">${STATUS[u.status].label}</span></div>
     <table class="kv block">
       <tr><td>Diện tích</td><td><b>${fmt(u.area, 1)} m²</b> <span class="small muted">(tính theo tim tường, ước tính)</span></td></tr>
       <tr><td>Giá thuê (mô phỏng)</td><td>${fmt(u.price)} đ/m²/tháng<br><span class="small muted">≈ ${fmt((u.price * u.area) / 1e6, 1)} triệu đ/tháng</span></td></tr>
-      <tr><td>Sức chứa gợi ý</td><td>${a.seats[0]}–${a.seats[1]} chỗ ngồi (7–10 m²/người)</td></tr>
       <tr><td>Cửa sổ</td><td>${a.windows} ô kính · ${fmt(a.glazing, 1)} m mặt kính</td></tr>
       <tr><td>Hướng nhìn</td><td><b>${esc(facing)}</b></td></tr>
       <tr><td>Cửa vào</td><td>${a.entrance ? `Mở ra hành lang, quay về hướng ${compass8(a.entrance.bearing)} · rộng ${fmt(a.entrance.w, 1)} m` : 'Không xác định'}</td></tr>
       <tr><td>Tới lõi thang máy</td><td>≈ ${fmt(a.toCore)} m</td></tr>
-      <tr><td>Nắng trực tiếp ngày ${esc(state.day.split('-').reverse().join('/'))}</td><td>${sunTotal ? `sáng ${fmt(a.sunHours.morning, 1)} h · chiều ${fmt(a.sunHours.afternoon, 1)} h` : 'Không có'}<br><span class="small muted">Chưa tính che khuất do nhà xung quanh</span></td></tr>
+      <tr><td>Nắng ngày ${esc(state.day.split('-').reverse().join('/'))}</td><td>${sunTotal ? `Có nắng vào ô: sáng ${fmt(a.sunHours.morning, 1)} h · chiều ${fmt(a.sunHours.afternoon, 1)} h` : 'Không có nắng trực tiếp'}<br><span class="small muted">${sm.litShare ? `${fmt(sm.litShare * 100)}% sàn có lúc được nắng chiếu, trung bình ${fmt(sm.avg, 1)} h/chỗ` : 'Sàn không có nắng chiếu tới'} · chưa tính nhà xung quanh</span></td></tr>
       <tr><td>Bàn giao</td><td>${u.ready ? `Từ ${u.ready}` : 'Đang có khách thuê'}</td></tr>
     </table>
+    <div class="block card-s fit-card">
+      <div class="row between wrap gap-s"><b>🪑 Bố trí thử</b><div class="seg" id="dens">${Object.entries(DENSITY).map(([k, d]) => `<button data-dens="${k}" aria-pressed="${k === state.density}">${d.label}</button>`).join('')}</div></div>
+      <div class="fit-num"><b>${fit.seats}</b><span>chỗ ngồi<br>${fit.seats ? `${fmt(u.area / fit.seats, 1)} m²/người` : ''}</span></div>
+      <label class="small chk"><input type="checkbox" id="show-desks" ${state.showDesks ? 'checked' : ''}> Hiện bàn ghế trên 3D</label>
+      <p class="small muted" style="margin:6px 0 0">Bàn đôi đối diện ${fmt(DENSITY[state.density].along, 1)} × 0,7 m, lối đi ${fmt(DENSITY[state.density].aisle, 1)} m, chừa cửa, cột, lõi và mặt kính. Phương án sơ bộ để ước sức chứa.</p>
+    </div>
     ${tips.length ? `<div class="block card-s small">${tips.map((t) => `• ${esc(t)}`).join('<br>')}</div>` : ''}
     <div class="block row gap-s wrap">
       <button class="btn btn-ghost btn-sm" id="btn-inside">👁 Nhìn từ trong ô</button>
@@ -304,7 +346,7 @@ function renderUnit() {
     </div>
     <div class="block locked-stack" id="unit-locked"><h3 class="small muted" style="margin:14px 0 4px">CÓ TRONG PoC / TRIỂN KHAI</h3></div>`;
   $('unit-locked').append(
-    lockedButton('Tự bố trí bàn ghế theo số người, xuất phương án fit-out', { solution: 'lease' }),
+    lockedButton('Phương án fit-out đầy đủ (phòng họp, pantry), xuất PDF/DWG', { solution: 'lease' }),
     lockedButton('Ảnh 360° / quét LiDAR thực tế từng ô', { solution: 'lease' }),
     lockedButton('Đồng bộ trạng thái ô với CRM / phần mềm quản lý tòa nhà', { solution: 'lease', tier: 'enterprise' }),
   );
@@ -315,6 +357,17 @@ function renderUnit() {
     const look = w ? w.n : [0, 1];
     scene.insideView(u, look);
     toast('Kéo chuột để nhìn quanh. Bấm “Nhìn toàn bộ” để quay lại.', 'info', 3500);
+  };
+  $('dens').onclick = (e) => {
+    const k = e.target.closest('[data-dens]')?.dataset.dens;
+    if (!k) return;
+    state.density = k;
+    refreshExtras();
+    renderUnit();
+  };
+  $('show-desks').onchange = (e) => {
+    state.showDesks = e.target.checked;
+    refreshExtras();
   };
   $('btn-link').onclick = async () => {
     const url = `${location.origin}${location.pathname}#u=${encodeURIComponent(u.id)}`;
@@ -530,15 +583,133 @@ $('btn-extrude').addEventListener('click', () => {
   renderToolbar();
   scene.playExtrude();
 });
+$('btn-sunmap').addEventListener('click', () => {
+  state.sunMapOn = !state.sunMapOn;
+  refreshExtras();
+  renderToolbar();
+  if (state.sunMapOn) toast('Màu trên sàn: số giờ nắng chiếu trực tiếp trong ngày đang chọn, ở độ cao mặt bàn.', 'info', 4000);
+});
+
+// animate the clock through a day; resolves when finished or stopped
+function playDay({ from = 6, to = 18, ms = 11000 } = {}) {
+  state.playing = true;
+  renderToolbar();
+  const t0 = performance.now();
+  const h0 = state.hour < to - 0.5 ? Math.max(from, state.hour) : from;
+  return new Promise((resolve) => {
+    const tick = (t) => {
+      if (!state.playing) return resolve(false);
+      const k = Math.min(1, (t - t0) / (ms * ((to - h0) / (to - from))));
+      state.hour = h0 + (to - h0) * k;
+      $('hour').value = String(state.hour);
+      applySun();
+      if (k < 1) requestAnimationFrame(tick);
+      else {
+        state.playing = false;
+        renderToolbar();
+        resolve(true);
+      }
+    };
+    requestAnimationFrame(tick);
+  });
+}
+$('play-day').addEventListener('click', () => {
+  if (state.playing) {
+    state.playing = false;
+    renderToolbar();
+  } else playDay();
+});
+
+// ---------------------------------------------------------------- guided tour (for sales presentations)
+const caption = (text) => {
+  $('caption').hidden = !text;
+  if (text) $('caption').innerHTML = text;
+};
+function stopTour() {
+  if (!state.tour) return;
+  state.tour.alive = false;
+  state.playing = false;
+  scene.controls.autoRotate = false;
+  caption(null);
+  document.body.classList.remove('touring');
+  state.tour = null;
+  renderToolbar();
+}
+scene.onInteract = stopTour;
+document.addEventListener('keydown', (e) => e.key === 'Escape' && stopTour());
+
+async function runTour() {
+  const T = { alive: true };
+  state.tour = T;
+  document.body.classList.add('touring');
+  renderToolbar();
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const step = async (text, ms) => {
+    if (!T.alive) throw new Error('stop');
+    caption(text);
+    await wait(ms);
+    if (!T.alive) throw new Error('stop');
+  };
+  try {
+    state.sunMapOn = false;
+    state.hour = 15;
+    $('hour').value = '15';
+    goBuilding();
+    showTab('overview');
+    scene.controls.autoRotate = true;
+    await step(`<b>${esc(state.building.name)}</b><span>Mặt bằng từng tầng được dựng tự động từ bản vẽ 2D (DXF), không cần mô hình BIM.</span>`, 5000);
+    scene.controls.autoRotate = false;
+    state.onlyVacant = true;
+    highlightMatches();
+    renderOverview();
+    const vac = [...state.units.values()].filter((u) => u.status === 'vacant').sort((a, b) => b.area - a.area);
+    await step(`<b>${new Set(vac.map((u) => u.floor)).size} tầng còn ô trống sáng lên</b><span>Khách lọc theo diện tích, bấm vào tầng để xem.</span>`, 3800);
+    state.onlyVacant = false;
+    highlightMatches();
+    renderOverview();
+    const target = vac[0] || [...state.units.values()][0];
+    goFloor(target.floor);
+    await step(`<b>Tầng ${target.floor}</b><span>Các tầng phía trên được bóc ra; tường, cửa, cửa sổ, cột, lõi đúng như bản vẽ.</span>`, 4200);
+    selectUnit(target.id);
+    const fit = getFit(target);
+    const a = analyzeUnit(state.building.plans[target.key], target, { day: state.day });
+    await step(`<b>Ô ${esc(target.id)} · ${fmt(target.area)} m²</b><span>Nhìn về ${esc(a.facing.map(([d]) => d).join(', ') || '—')} · bố trí thử <b>${fit.seats} chỗ ngồi</b>.</span>`, 4800);
+    state.sunMapOn = true;
+    refreshExtras();
+    renderToolbar();
+    caption('<b>Nắng trong một ngày</b><span>Bóng nắng chạy theo giờ; màu trên sàn là số giờ nắng chiếu trực tiếp tại từng chỗ ngồi.</span>');
+    state.hour = 7;
+    if (!(await playDay({ from: 7, to: 17.5, ms: 9000 })) || !T.alive) throw new Error('stop');
+    state.sunMapOn = false;
+    refreshExtras();
+    renderToolbar();
+    const w = a.windowList.find((x) => compass8(x.bearing) === a.facing[0]?.[0]);
+    scene.insideView(target, w ? w.n : [0, 1]);
+    await step('<b>Đứng trong ô nhìn ra</b><span>Khách xem trước không gian, hướng nhìn và ánh sáng trước khi đi xem thực tế.</span>', 4500);
+    state.hour = 18.6;
+    $('hour').value = String(state.hour);
+    goBuilding();
+    scene.controls.autoRotate = true;
+    await step('<b>Gửi link từng ô cho khách</b><span>Đặt lịch xem thực tế ngay trên trang. Đội cho thuê chỉ dẫn đi xem khách đã quan tâm thật.</span>', 5500);
+  } catch {
+    /* stopped by the user */
+  } finally {
+    if (state.tour === T) stopTour();
+  }
+}
+$('btn-tour').addEventListener('click', () => (state.tour ? stopTour() : runTour()));
+
 $('btn-fit').addEventListener('click', () => (state.floor == null ? scene.fitBuilding() : scene.fitFloor()));
 $('day').value = state.day;
 $('day').addEventListener('change', (e) => {
   state.day = e.target.value || todayIso();
   applySun();
+  refreshExtras();
   renderUnit();
 });
 $('hour').value = String(state.hour);
 $('hour').addEventListener('input', (e) => {
+  state.playing = false;
   state.hour = Number(e.target.value);
   applySun();
 });
