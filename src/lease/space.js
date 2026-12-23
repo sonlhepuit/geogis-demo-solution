@@ -4,7 +4,8 @@
 // Changes are kept as a short list of operations per floor, replayed on the original plan:
 //   { op: 'split', unit, axis (0 along the long side of the building, 1 across), at (cm from the plan corner) }
 //   { op: 'merge', units: [a, b] }
-import { polygonArea, pointInPolygon, distToSeg, labelPoint } from './plan.js';
+// Operations made in one go (a floor cut into four) share `g` and are taken back together.
+import { polygonArea, pointInPolygon, distToSeg, labelPoint, outlineEdges } from './plan.js';
 import { applyEdits, addWall, addOpening, removeOpening, nearestWall, project } from './editor-core.js';
 
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
@@ -15,7 +16,7 @@ const cross = (a, b) => a[0] * b[1] - a[1] * b[0];
 const len = (a) => Math.hypot(a[0], a[1]);
 const norm = (a) => mul(a, 1 / (len(a) || 1));
 const PART = 0.15; // partition thickness
-export const LIMITS = { area: 40, width: 4, door: 1.2 };
+export const LIMITS = { area: 40, width: 4, neck: 2, door: 1.2 };
 
 const signed = (poly) => poly.reduce((s, p, i) => s + cross(p, poly[(i + 1) % poly.length]), 0) / 2;
 const ccw = (poly) => (signed(poly) < 0 ? [...poly].reverse() : poly);
@@ -39,8 +40,58 @@ function axes(poly) {
 }
 const corner = (plan) => [plan.bbox.minX, plan.bbox.minY];
 
-// cut a simple polygon with a line; null unless the result is exactly two pieces
+// The outline of a unit that runs all the way round the core, as two loops [outer, inner]; null for any other unit.
+export function ringLoops(poly) {
+  const edges = outlineEdges(poly);
+  if (edges.length === poly.length) return null;
+  const same = (a, b) => len(sub(a, b)) < 0.01;
+  const left = [...edges];
+  const loops = [];
+  while (left.length) {
+    const loop = [left.shift()];
+    for (;;) {
+      const end = loop.at(-1)[1];
+      if (same(end, loop[0][0])) break;
+      const i = left.findIndex(([a]) => same(a, end));
+      if (i < 0) return null;
+      loop.push(left.splice(i, 1)[0]);
+    }
+    loops.push(ccw(simplify(loop.map(([a]) => a))));
+  }
+  return loops.length === 2 ? loops.sort((a, b) => signed(b) - signed(a)) : null;
+}
+// The part of a loop on one side of a line, from one crossing to the other; null unless the line crosses it twice.
+function arc(loop, p0, dir, side) {
+  const s = loop.map((p) => side * cross(dir, sub(p, p0)));
+  if (s.some((v) => Math.abs(v) < 0.02)) return null;
+  const n = loop.length;
+  const at = (i, j) => add(loop[i], mul(sub(loop[j], loop[i]), s[i] / (s[i] - s[j])));
+  const into = loop.map((_, i) => i).filter((i) => s[i] < 0 && s[(i + 1) % n] > 0);
+  if (into.length !== 1) return null;
+  const out = [at(into[0], (into[0] + 1) % n)];
+  let i = (into[0] + 1) % n;
+  while (s[i] > 0) {
+    out.push(loop[i]);
+    i = (i + 1) % n;
+  }
+  return [...out, at((i + n - 1) % n, i)];
+}
+// A line through the core cuts a ring on both sides of it: two pieces, two partitions.
+function cutRing([outer, inner], p0, dir) {
+  const piece = (side) => {
+    const o = arc(outer, p0, dir, side);
+    const i = arc(inner, p0, dir, side);
+    return o && i ? { poly: simplify([...o, ...i.reverse()]), walls: [[o[0], i.at(-1)], [i[0], o.at(-1)]] } : null;
+  };
+  const a = piece(1);
+  const b = piece(-1);
+  return a && b ? { a: a.poly, b: b.poly, walls: a.walls } : null;
+}
+
+// Cut an outline with a line; null unless the result is exactly two pieces. `walls`: the partitions it takes.
 export function cutPolygon(poly, p0, dir) {
+  const ring = ringLoops(poly);
+  if (ring) return cutRing(ring, p0, dir);
   const s = poly.map((p) => cross(dir, sub(p, p0)));
   if (s.some((v) => Math.abs(v) < 0.02)) return null;
   const hits = [];
@@ -52,7 +103,7 @@ export function cutPolygon(poly, p0, dir) {
   const [h, k] = hits;
   const a = [h.p, ...poly.slice(h.i + 1, k.i + 1), k.p];
   const b = [k.p, ...poly.slice(k.i + 1), ...poly.slice(0, h.i + 1), h.p];
-  return { a: simplify(a), b: simplify(b), ends: [h.p, k.p] };
+  return { a: simplify(a), b: simplify(b), walls: [[h.p, k.p]] };
 }
 
 const inCorridor = (plan, areas, p) => (!plan.footprint || plan.footprint.leaked || plan.footprint.inside(p)) && !areas.some((a) => pointInPolygon(p, a.poly)) && !plan.cores.some((c) => pointInPolygon(p, c)) && p[0] > plan.bbox.minX && p[0] < plan.bbox.maxX && p[1] > plan.bbox.minY && p[1] < plan.bbox.maxY;
@@ -88,6 +139,7 @@ function findDoor(plan, areas, poly, w = LIMITS.door, avoid = []) {
     if (e.L < w + 0.6) continue;
     for (let t = w / 2 + 0.3; t <= e.L - w / 2 - 0.3 + 1e-9; t += 0.2) {
       const c = add(e.p, mul(e.u, t));
+      if (best && len(sub(c, core)) >= best.score) continue; // already further from the lifts than the best spot
       const jambs = [-w / 2, 0, w / 2].map((k) => add(c, mul(e.u, k)));
       if (!jambs.every((j) => inCorridor(plan, areas, add(j, mul(e.n, 0.5))))) continue;
       const host = nearestWall(plan.walls, c, 0.3);
@@ -105,6 +157,20 @@ const width = (poly) => {
   const c = labelPoint(poly);
   return 2 * Math.min(...outward(poly).map((e) => distToSeg(c, e.p, e.q)));
 };
+// the tightest place between two parallel walls facing each other: a strip beside the core is not a way through
+export function neck(poly) {
+  const E = outward(poly);
+  let min = Infinity;
+  for (const e of E)
+    for (const f of E) {
+      if (dot(e.u, f.u) > -0.99) continue;
+      const d = -dot(e.n, sub(f.p, e.p));
+      if (d < 0.01 || d >= min) continue;
+      const [s, t] = [dot(e.u, sub(f.p, e.p)), dot(e.u, sub(f.q, e.p))].sort((x, y) => x - y);
+      if (Math.min(e.L, t) - Math.max(0, s) > 0.3) min = d;
+    }
+  return min;
+}
 const segHit = (a, b, c, d) => {
   const r = sub(b, a);
   const s = sub(d, c);
@@ -128,25 +194,27 @@ export function trySplit(plan, name, axis, at) {
   const polys = [cut.a, cut.b];
   const parts = polys.map((poly) => ({ poly, area: polygonArea(poly) }));
   if (parts.some((p) => p.area < LIMITS.area)) return { bad: 'small' };
-  if (parts.some((p) => width(p.poly) < LIMITS.width)) return { bad: 'narrow' };
-  const [e0, e1] = cut.ends;
-  const L = len(sub(e1, e0));
-  const u = norm(sub(e1, e0));
+  if (parts.some((p) => width(p.poly) < LIMITS.width || neck(p.poly) < LIMITS.neck)) return { bad: 'narrow' };
+  const ends = cut.walls.flat();
   // the ends must land on solid wall, not on glass
   for (const o of plan.openings)
     if (o.kind === 'window')
-      for (const e of cut.ends) if (Math.abs(cross(o.u, sub(e, o.c))) < 0.5 && Math.abs(dot(o.u, sub(e, o.c))) < o.w / 2 + 0.12) return { bad: 'window' };
+      for (const e of ends) if (Math.abs(cross(o.u, sub(e, o.c))) < 0.5 && Math.abs(dot(o.u, sub(e, o.c))) < o.w / 2 + 0.12) return { bad: 'window' };
   // rooms already inside the unit stay whole
   const edges = outward(area.poly);
   for (const w of plan.walls) {
     const mid = mul(add(w.a, w.b), 0.5);
     if (!pointInPolygon(mid, area.poly) || edges.some((e) => distToSeg(mid, e.p, e.q) < 0.35)) continue;
-    const t = segHit(e0, e1, w.a, w.b);
-    if (t != null && t * L > 0.3 && (1 - t) * L > 0.3) return { bad: 'room' };
-    const wu = norm(sub(w.b, w.a));
-    if (Math.abs(cross(wu, u)) < 0.05 && Math.abs(cross(u, sub(mid, e0))) < 0.9) {
-      const [s, f] = [dot(u, sub(w.a, e0)), dot(u, sub(w.b, e0))].sort((x, y) => x - y);
-      if (f > 0 && s < L) return { bad: 'room' };
+    for (const [e0, e1] of cut.walls) {
+      const L = len(sub(e1, e0));
+      const u = norm(sub(e1, e0));
+      const t = segHit(e0, e1, w.a, w.b);
+      if (t != null && t * L > 0.3 && (1 - t) * L > 0.3) return { bad: 'room' };
+      const wu = norm(sub(w.b, w.a));
+      if (Math.abs(cross(wu, u)) < 0.05 && Math.abs(cross(u, sub(mid, e0))) < 0.9) {
+        const [s, f] = [dot(u, sub(w.a, e0)), dot(u, sub(w.b, e0))].sort((x, y) => x - y);
+        if (f > 0 && s < L) return { bad: 'room' };
+      }
     }
   }
   for (const p of parts) {
@@ -156,7 +224,7 @@ export function trySplit(plan, name, axis, at) {
   // entrances: keep what still works, move a door the partition would hit, cut new ones
   const areas = [...plan.areas.filter((a) => a !== area), ...parts];
   const doors = entrances(plan, plan.areas, area.poly);
-  const moved = doors.filter(({ o }) => cut.ends.some((e) => distToSeg(e, sub(o.c, mul(o.u, o.w / 2)), add(o.c, mul(o.u, o.w / 2))) < 0.3));
+  const moved = doors.filter(({ o }) => ends.some((e) => distToSeg(e, sub(o.c, mul(o.u, o.w / 2)), add(o.c, mul(o.u, o.w / 2))) < 0.3));
   const kept = doors.filter((d) => !moved.includes(d));
   const free = { ...plan, openings: plan.openings.filter((o) => !moved.some((m) => m.o === o)) };
   const fresh = [];
@@ -170,11 +238,18 @@ export function trySplit(plan, name, axis, at) {
       fresh.push(p.door);
     }
   }
-  return { op: 'split', unit: name, axis, at, parts, ends: cut.ends, wall: L, moved: moved.map((m) => m.i), newDoors: fresh.length };
+  return { op: 'split', unit: name, axis, at, parts, walls: cut.walls, wall: cut.walls.reduce((s, [a, b]) => s + len(sub(b, a)), 0), moved: moved.map((m) => m.i), newDoors: fresh.length };
 }
 
-// every partition that works, ordered by position
-export function splitOptions(plan, name, step = 30) {
+// every partition that works, ordered by position; plans are never changed in place, so the answer is kept
+const known = new WeakMap();
+export function splitOptions(plan, name) {
+  if (!known.has(plan)) known.set(plan, new Map());
+  const m = known.get(plan);
+  if (!m.has(name)) m.set(name, findSplits(plan, name));
+  return m.get(name);
+}
+function findSplits(plan, name, step = 30) {
   const area = plan.areas.find((a) => a.name === name);
   if (!area) return [];
   const ax = axes(area.poly);
@@ -193,15 +268,62 @@ export function splitOptions(plan, name, step = 30) {
   return out;
 }
 // closest to the wanted share for one of the two halves; fewer door works and a shorter wall break ties
-export function bestSplit(options, share = 0.5) {
-  let best = null;
-  for (const s of options) {
-    const t = s.parts[0].area + s.parts[1].area;
-    const off = Math.min(...s.parts.map((p) => Math.abs(p.area / t - share)));
-    const score = off * 100 + s.newDoors * 1.5 + s.moved.length * 1.5 + s.wall * 0.12;
-    if (!best || score < best.score) best = { ...s, score };
-  }
-  return best;
+const rankSplits = (options, share) =>
+  options
+    .map((s) => {
+      const t = s.parts[0].area + s.parts[1].area;
+      const off = Math.min(...s.parts.map((p) => Math.abs(p.area / t - share)));
+      return { ...s, score: off * 100 + s.newDoors * 1.5 + s.moved.length * 1.5 + s.wall * 0.12 };
+    })
+    .sort((a, b) => a.score - b.score);
+export const bestSplit = (options, share = 0.5) => rankSplits(options, share)[0] || null;
+
+// Cut a unit into `n` pieces of about the same size: halve it, then halve the halves. Each step obeys the same
+// rules as a single partition. Returns null when there is no such cut, otherwise the operations and the outcome
+// in the same shape as a single split, plus the finished plan.
+export function splitMany(plan, name, n) {
+  const area = plan.areas.find((a) => a.name === name);
+  if (!area || n < 2 || area.area / n < LIMITS.area) return null;
+  const cut = (p, unit, k) => {
+    if (k === 1) return { plan: p, ops: [], walls: [], names: [unit] };
+    const few = Math.floor(k / 2);
+    for (const s of rankSplits(splitOptions(p, unit), few / k).slice(0, 5)) {
+      const r = applySplit(p, s);
+      if (!r) continue;
+      const total = s.parts[0].area + s.parts[1].area;
+      const size = (x) => r.plan.areas.find((a) => a.name === x).area / total;
+      const [small, large] = Math.abs(size(r.names[0]) - few / k) <= Math.abs(size(r.names[1]) - few / k) ? r.names : [r.names[1], r.names[0]];
+      const one = cut(r.plan, small, few);
+      const two = one && cut(one.plan, large, k - few);
+      if (two) return { plan: two.plan, ops: [{ op: 'split', unit, axis: s.axis, at: s.at }, ...one.ops, ...two.ops], walls: [...s.walls, ...one.walls, ...two.walls], names: [...one.names, ...two.names] };
+    }
+    return null;
+  };
+  const r = cut(plan, name, n);
+  if (!r) return null;
+  const sizes = r.names.map((x) => r.plan.areas.find((a) => a.name === x).area);
+  if (Math.max(...sizes) > Math.min(...sizes) * 2) return null; // not "about the same size"
+  const had = (o) => plan.openings.some((q) => q.kind === 'door' && len(sub(q.c, o.c)) < 0.05);
+  const stays = (o) => r.plan.openings.some((q) => q.kind === 'door' && len(sub(q.c, o.c)) < 0.05);
+  const parts = r.names
+    .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
+    .map((x) => {
+      const a = r.plan.areas.find((q) => q.name === x);
+      const o = entrances(r.plan, r.plan.areas, a.poly)[0]?.o;
+      return { name: x, poly: a.poly, area: a.area, windows: windowsOf(r.plan, a.poly).length, door: o && { c: o.c, u: o.u, w: o.w, isNew: !had(o) } };
+    });
+  if (parts.some((p) => !p.door || !p.windows)) return null;
+  return {
+    n,
+    unit: name,
+    ops: r.ops,
+    plan: r.plan,
+    parts,
+    walls: r.walls,
+    wall: r.walls.reduce((s, [a, b]) => s + len(sub(b, a)), 0),
+    moved: plan.openings.map((o, i) => (o.kind === 'door' && !stays(o) ? i : -1)).filter((i) => i >= 0),
+    newDoors: r.plan.openings.filter((o) => o.kind === 'door' && !had(o)).length,
+  };
 }
 
 // ---------------------------------------------------------------- joining
@@ -303,16 +425,18 @@ export const mergedName = (a, b) => (a.localeCompare(b, 'en', { numeric: true })
 export function applySplit(plan, s) {
   let d = editable(plan);
   for (const i of [...s.moved].sort((a, b) => b - a)) d = removeOpening(d, i);
-  // stop the partition at the middle of the walls it meets
-  const [p, q] = s.ends;
-  const u = norm(sub(q, p));
+  // stop the partitions at the middle of the walls they meet
   const trim = (e, dirIn) => {
     const host = nearestWall(d.walls, add(e, mul(dirIn, 0.1)), 0.4);
     const w = host && d.walls[host.i];
     if (!w || Math.abs(cross(norm(sub(w.b, w.a)), dirIn)) < 0.5) return e;
     return add(e, mul(dirIn, Math.max(0, dot(sub(project(e, w.a, w.b).q, e), dirIn))));
   };
-  d = addWall(d, trim(p, u), trim(q, mul(u, -1)), PART);
+  const built = s.walls.map(([p, q]) => {
+    const u = norm(sub(q, p));
+    return [trim(p, u), trim(q, mul(u, -1))];
+  });
+  for (const [p, q] of built) d = addWall(d, p, q, PART);
   for (const part of s.parts)
     if (part.door.isNew) {
       const r = addOpening(d, { kind: 'door', p: sub(part.door.c, mul(part.door.n, 0.05)), w: part.door.w, tol: 0.35 });
@@ -363,12 +487,15 @@ export function applyOps(base, ops) {
   return { plan, done, failed };
 }
 export const opInputs = (op) => (op.op === 'split' ? [op.unit] : op.units);
-// The operation that made this unit, unless a later one used its products again: { i } | { blockedBy } | null
+// The operations that made this unit: { set (their places in the list), root (the unit they started from) }, with
+// `blockedBy` when a later operation used the products again; null for a unit as drawn.
 export function undoable(done, name) {
   const i = done.findIndex((o) => o.names.includes(name));
   if (i < 0) return null;
-  const later = done.slice(i + 1).find((o) => opInputs(o).some((n) => done[i].names.includes(n)));
-  return later ? { i, blockedBy: later.names } : { i };
+  const set = done.map((_, k) => k).filter((k) => k === i || (done[i].g && done[k].g === done[i].g));
+  const made = set.flatMap((k) => done[k].names);
+  const later = done.find((o, k) => k > set[0] && !set.includes(k) && opInputs(o).some((n) => made.includes(n)));
+  return { set, root: opInputs(done[set[0]])[0], ...(later ? { blockedBy: later.names } : {}) };
 }
 
 // ---------------------------------------------------------------- in a link: "19~s!01!0!1140;m!02!03,07~…"

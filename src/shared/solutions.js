@@ -383,7 +383,7 @@ export const SOLUTIONS = [
     shots: ['shots/lease-money.jpg', 'shots/lease-split.jpg', 'shots/lease-floor.jpg', 'shots/lease-deal.jpg', 'shots/lease-furnish.jpg', 'shots/lease-building.jpg', 'shots/lease-broker.jpg', 'shots/lease-admin.jpg'],
     highlights: [
       'Chủ tòa thấy mỗi tháng mất bao nhiêu tiền vì ô trống, hợp đồng nào sắp hết hạn ngay trên mô hình 3D, và danh sách việc nên làm trước',
-      'Ô khó cho thuê: thử chia hoặc gộp trên 3D (cửa, cửa sổ, chỗ ngồi từng phần), so bằng tiền với chờ, giảm giá, tặng tháng miễn phí',
+      'Ô khó cho thuê hoặc khách lớn trả cả sàn: thử chia thành 2 đến 6 ô hay gộp ô trên 3D (cửa, cửa sổ, chỗ ngồi từng phần), so bằng tiền với chờ, giảm giá, tặng tháng miễn phí',
       'Báo giá → khách trả giá qua link → gợi ý cách trả lời có giá trị tương đương → duyệt ngoại lệ → bản ghi nhớ PDF → dòng tiền tự cập nhật',
       'Bản vẽ DXF hoặc PDF vector → mô hình 3D tự động: tường, cửa, cửa sổ, cột, lõi; sửa tay trên 2D',
       'Khách nhập nhu cầu (số người, phòng họp, pantry, ngân sách) → hệ thống xếp thử mặt bằng cho mọi ô trống',

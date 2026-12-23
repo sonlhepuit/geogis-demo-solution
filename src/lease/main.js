@@ -292,34 +292,36 @@ function redrawFloors(changed, select) {
   }
   else renderAll();
 }
-function changeFloor(u, op, more = []) {
+// `ops`: one operation, or several that belong together
+function changeFloor(u, ops, more = []) {
+  ops = [ops].flat();
   const why = [u, ...more].map(busyReason).find(Boolean);
   if (why) return toast(why, 'warn', 5000);
   state.linkOps = null;
   furnish?.close();
   const f = floorOf(u.floor);
-  state.store.setOps(f.n, [...state.store.ops(f.n), op]);
+  state.store.setOps(f.n, [...state.store.ops(f.n), ...ops]);
   const changed = syncFloors();
-  const names = f.done.at(-1)?.names || [];
+  // units made on the way and cut again are not there any more
+  const made = f.done.slice(-ops.length).flatMap((o) => o.names).map((x) => unitId(f.n, x)).filter((x) => state.units.has(x)).sort();
   money.forget();
-  redrawFloors(changed, names[0] && unitId(f.n, names[0]));
-  toast(op.op === 'split' ? `Đã chia ô ${u.id} thành ${names.map((x) => unitId(f.n, x)).join(' và ')}. Stacking plan, link và brochure dùng ngay ô mới.` : `Đã gộp thành ô ${unitId(f.n, names[0])}.`, 'ok', 6000);
+  redrawFloors(changed, made[0]);
+  toast(ops[0].op === 'split' ? `Đã chia ô ${u.id} thành ${made.length > 2 ? `${made.length} ô: ${made.join(', ')}` : made.join(' và ')}. Stacking plan, link và brochure dùng ngay ô mới.` : `Đã gộp thành ô ${made[0]}.`, 'ok', 6000);
 }
 function undoFloor(u) {
   const f = floorOf(u.floor);
   const r = undoable(f.done, u.label);
   if (!r) return;
   if (r.blockedBy) return toast(`Cần trả lại ô ${r.blockedBy.map((x) => unitId(f.n, x)).join(', ')} trước.`, 'warn', 5000);
-  const made = f.done[r.i].names.map((x) => state.units.get(unitId(f.n, x)));
+  const made = r.set.flatMap((i) => f.done[i].names).map((x) => state.units.get(unitId(f.n, x))).filter(Boolean);
   const why = made.map(busyReason).find(Boolean);
   if (why) return toast(why, 'warn', 5000);
-  const back = f.done[r.i];
   furnish?.close();
   state.linkOps = null;
-  state.store.setOps(f.n, f.done.filter((_, i) => i !== r.i).map(({ names, ...op }) => op), made.map((x) => x.id));
+  state.store.setOps(f.n, f.done.filter((_, i) => !r.set.includes(i)).map(({ names, ...op }) => op), made.map((x) => x.id));
   const changed = syncFloors();
   money.forget();
-  redrawFloors(changed, unitId(f.n, back.op === 'split' ? back.unit : back.units[0]));
+  redrawFloors(changed, unitId(f.n, r.root));
   toast('Đã trả lại như cũ.', 'ok');
 }
 
@@ -379,12 +381,7 @@ function setBuilding(b, id) {
       return { ...l, seats, text };
     }),
   );
-  // the furniture that came with the building is on show from the start
-  for (const l of state.store.layouts()) {
-    const u = l.sim && b.units.get(l.unit);
-    const items = u && decodeLayout(l.code, u);
-    if (items) state.custom.set(u.id, { id: l.id, name: l.name, items });
-  }
+  showOwnLayouts();
   state.spaces = null;
   money.forget();
   state.floor = null;
@@ -406,6 +403,16 @@ function setBuilding(b, id) {
   renderAll();
   applySun();
   loadCtx(id);
+}
+
+// The furniture that comes with the building belongs to its tenant: on show while they are there, gone when they leave.
+function showOwnLayouts() {
+  for (const l of state.store.layouts().filter((x) => x.sim)) {
+    const u = state.units.get(l.unit);
+    const items = u && signOf(u) && decodeLayout(l.code, u);
+    if (items && !state.custom.has(l.unit)) state.custom.set(l.unit, { id: l.id, name: l.name, items });
+    if (!items && state.custom.get(l.unit)?.id === l.id) state.custom.delete(l.unit);
+  }
 }
 
 async function openBuilding(id) {
@@ -904,8 +911,10 @@ function reveal(el) {
 // contracts, prices or statuses changed in the store: redraw everything that depends on them
 function unitsChanged() {
   state.store.applyTo(state.units);
+  showOwnLayouts();
   clearCaches();
   applyPaint();
+  refreshExtras();
   renderAll();
 }
 function renderBroker() {
@@ -1977,11 +1986,11 @@ async function runTour() {
       goBuilding();
       showTab('money');
       await step('<b>Chủ tòa thấy tiền ngay trên mô hình</b><span>Mỗi khối tô theo ngày hết hợp đồng, đỏ là ô đang trống. Hệ thống xếp sẵn việc nên làm trước (số liệu mô phỏng).</span>', 6000);
-      const big = money.showcase();
+      const big = home && signOf(home) ? home : money.showcase();
       if (big) {
         money.openPlan(big.id, 'split');
         const { best } = money.compare(big);
-        await step(`<b>Ô ${esc(big.id)} rộng ${fmt(big.area)} m²: chờ, giảm giá hay chia nhỏ?</b><span>Vách, cửa, chỗ ngồi của hai nửa hiện ngay trên 3D. So bằng tiền sau 3 năm, máy đề xuất: <b>${esc(best.name.charAt(0).toLowerCase() + best.name.slice(1))}</b>.</span>`, 7000);
+        await step(`<b>${signOf(big) ? `Nếu ${esc(signOf(big))} trả lại cả tầng ${big.floor}, ${fmt(big.area)} m², thì sao?` : `Ô ${esc(big.id)} rộng ${fmt(big.area)} m²: chờ, giảm giá hay chia nhỏ?`}</b><span>Vách, cửa, chỗ ngồi của từng ô mới hiện ngay trên 3D. So bằng tiền sau 3 năm, máy đề xuất: <b>${esc(best.name.charAt(0).toLowerCase() + best.name.slice(1))}</b>.</span>`, 7000);
         money.closePreview();
       }
       showTab('deals');

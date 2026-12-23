@@ -1264,14 +1264,22 @@ function layoutDesks(plan, unit, D, extra = []) {
   });
   const doors = plan.openings.filter((o) => o.kind === 'door').map((o) => [o.c, o.w / 2 + 1.1]);
   const solids = [...plan.columns, ...plan.cores];
-  const ok = (p) =>
-    pointInPolygon(p, poly) &&
+  const edgeDist = (p, ring) => Math.min(...ring.map((q, i) => distToSeg(p, q, ring[(i + 1) % ring.length])));
+  const clear = (p, segs, doors, solids) =>
     segs.every(([a, b, r]) => distToSeg(p, a, b) >= r) &&
     doors.every(([c, r]) => near(p, c) >= r) &&
-    !solids.some((s) => pointInPolygon(p, s) || s.some((q, i) => distToSeg(p, q, s[(i + 1) % s.length]) < 0.3)) &&
+    !solids.some((s) => pointInPolygon(p, s) || edgeDist(p, s) < 0.3) &&
     !extra.some(([x0, y0, x1, y1]) => p[0] > x0 - 0.6 && p[0] < x1 + 0.6 && p[1] > y0 - 0.6 && p[1] < y1 + 0.6);
   const cellOk = (c, w) => {
     const ha = w / 2;
+    // the middle first, then only what is close enough to touch this cell
+    if (!pointInPolygon(c, poly) || !clear(c, segs, doors, solids)) return false;
+    const R = Math.hypot(ha, halfB) + 0.01;
+    const mySegs = segs.filter(([a, b, r]) => distToSeg(c, a, b) < R + r);
+    const myDoors = doors.filter(([q, r]) => near(c, q) < R + r);
+    const mySolids = solids.filter((s) => edgeDist(c, s) < R + 0.3);
+    const inside = edgeDist(c, poly) > R;
+    const ok = (p) => (inside || pointInPolygon(p, poly)) && clear(p, mySegs, myDoors, mySolids);
     // sample points no further apart than the thinnest obstacle band (0.6 m), so thin walls cannot slip between them
     for (let i = 0; i <= 4; i++)
       for (let j = 0; j <= 6; j++) {

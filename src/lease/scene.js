@@ -831,7 +831,7 @@ export class LeaseScene {
   }
 
   // a partition being considered: tinted halves, the new wall and the doors it needs
-  // { parts: [{ poly, color, title, sub, door: { c, u, w, isNew } }], ends: [p, q] | null, gone: [{ a, b }] walls to be removed }
+  // { parts: [{ poly, color, title, sub, door: { c, u, w, isNew } }], walls: [[p, q]] to be built, gone: [{ a, b }] walls to be removed }
   setPreview(s) {
     this.dropExtra('preview');
     if (!this.current || !s) return;
@@ -868,12 +868,12 @@ export class LeaseScene {
       lab.position.set(x, y + 1.6, z);
       g.add(lab);
     }
-    if (s.ends) {
-      const w = bar(s.ends[0], s.ends[1], WALL_H, 0.2, 0x0fb5c2, 0.7);
+    if (s.walls?.length) {
+      const ws = s.walls.map(([p, q]) => bar(p, q, WALL_H, 0.2, 0x0fb5c2, 0.7));
       const t0 = performance.now();
       this.anims.set('split', (t) => {
-        if (!w.parent?.parent) return true;
-        w.material.opacity = 0.6 + 0.25 * Math.sin((t - t0) / 300);
+        if (!ws[0].parent?.parent) return true;
+        for (const w of ws) w.material.opacity = 0.6 + 0.25 * Math.sin((t - t0) / 300);
         return false;
       });
     }

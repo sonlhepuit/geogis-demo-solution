@@ -3,10 +3,10 @@
 // The calculations are in finance.js, the geometry in space.js; this file only draws and wires.
 import { toast, esc, fmt, downloadBlob } from '../shared/layout.js';
 import { fitOut, fitForNeed } from './plan.js';
-import { splitOptions, bestSplit, applySplit, applyMerge, neighbours, sharedEdges, undoable } from './space.js';
+import { splitOptions, splitMany, bestSplit, applySplit, applyMerge, neighbours, sharedEdges, undoable } from './space.js';
 import { ASSUME, EXPIRY, breakEven, demand, evaluate, expiryKey, forecast, lastEnd, leaseEnd, monthOf, monthText, monthsLeft, parseDate, readRentRoll, rentOf, rentRoll, rentRollCsv, suits, tasks, waitMonths } from './finance.js';
 
-const PART_COLORS = ['#2a78d6', '#d9731a'];
+const PART_COLORS = ['#2a78d6', '#d9731a', '#0a9a7c', '#6a4ce2', '#c98500', '#d0457a'];
 const SERIES = [
   ['signed', 'Đã ký hợp đồng', 'var(--c-signed)'],
   ['renew', 'Gia hạn, cho thuê lại (dự kiến)', 'var(--c-renew)'],
@@ -45,7 +45,7 @@ export function createMoneyUI(app) {
   const A = () => store().assume();
   const planOf = (u) => state.building.plans[u.key];
   const leadsNow = () => store().leads().filter((l) => l.ts > Date.now() - 30 * 86400000 && l.people);
-  const ui = { open: new Set(), plan: null };
+  const ui = { open: new Set(), plan: null, whatIf: null }; // whatIf: a let unit looked at as if the tenant had left
 
   // ------------------------------------------------------------ first thing the landlord sees
   function hero() {
@@ -242,6 +242,12 @@ export function createMoneyUI(app) {
     if (!geo.has(k)) geo.set(k, splitOptions(planOf(u), u.label));
     return geo.get(k);
   };
+  const many = new Map(); // the same space in 3 to 6 units
+  const manyFor = (u) => {
+    const k = `${state.bid}|${u.key}|${u.label}|${planOf(u).walls.length}`;
+    if (!many.has(k)) many.set(k, [3, 4, 5, 6].map((n) => splitMany(planOf(u), u.label, n)).filter(Boolean));
+    return many.get(k);
+  };
   const others = (...ids) => units().filter((x) => x.status === 'vacant' && !ids.includes(x.id)).map((x) => x.area);
   const works = (s, area, a) => s.wall * a.wall + (s.newDoors + s.moved.length) * a.door + area * a.fit;
 
@@ -270,8 +276,10 @@ export function createMoneyUI(app) {
     push('cut', `Giảm giá ${fmt(P.cut)}%`, `còn ${fmt(u.price * (1 - P.cut / 100))} đ/m²`, { parts: [at(u.area, rest, Math.round(u.price * (1 - P.cut / 100)))] });
     push('free', `Miễn phí ${P.free} tháng đầu`, 'giá niêm yết giữ nguyên', { parts: [at(u.area, rest, u.price, P.free)] });
     if (P.split) {
-      const [x, y] = P.split.parts;
-      push('split', `Chia thành ${fmt(x.area)} m² + ${fmt(y.area)} m²`, `chi phí khoảng ${big(works(P.split, u.area, a))}, thi công 1 tháng`, { parts: [at(x.area, [...rest, y.area], u.price, 0, 1, similar(x.area)), at(y.area, [...rest, x.area], u.price, 0, 1, similar(y.area))], capex: works(P.split, u.area, a) });
+      const ps = P.split.parts;
+      const sizes = ps.map((p) => p.area);
+      const name = ps.length === 2 ? `Chia thành ${fmt(sizes[0])} m² + ${fmt(sizes[1])} m²` : `Chia thành ${ps.length} ô, ${fmt(Math.min(...sizes))}–${fmt(Math.max(...sizes))} m²`;
+      push('split', name, `chi phí khoảng ${big(works(P.split, u.area, a))}, thi công 1 tháng`, { parts: sizes.map((x, i) => at(x, [...rest, ...sizes.filter((_, j) => j !== i)], u.price, 0, 1, similar(x))), capex: works(P.split, u.area, a) });
     }
     if (P.merge) {
       const v = state.units.get(P.merge);
@@ -296,22 +304,25 @@ export function createMoneyUI(app) {
   function planState(u) {
     if (ui.plan?.unit !== u.id || ui.plan.key !== u.key) {
       const splits = optionsFor(u);
+      const more = manyFor(u);
       const near = neighbours(planOf(u), u.label)
         .map((label) => units().find((x) => x.floor === u.floor && x.label === label))
         .filter((x) => x?.status === 'vacant' && applyMergeOk(u, x));
-      ui.plan = { unit: u.id, key: u.key, cut: 8, free: 2, splits, split: null, near, merge: null, show: null };
+      ui.plan = { unit: u.id, key: u.key, cut: 8, free: 2, splits, more, two: null, split: null, near, merge: null, show: null };
       // try every partition and every neighbour, keep what brings in the most
       const top = (list, key, field) => {
         let v = -Infinity;
         for (const x of list) {
-          const o = compare(u, { ...ui.plan, split: null, merge: null, [field]: x }).opts.find((q) => q.key === key);
+          const o = compare(u, { ...ui.plan, split: null, merge: null, [key]: x }).opts.find((q) => q.key === key);
           if (o && o.r.npv > v) {
             v = o.r.npv;
             ui.plan[field] = x;
           }
         }
       };
-      top(splits, 'split', 'split');
+      top(splits, 'split', 'two');
+      top([ui.plan.two, ...more].filter(Boolean), 'split', 'split');
+      ui.plan.best = ui.plan.split?.parts.length;
       top(near.map((x) => x.id), 'merge', 'merge');
     }
     return ui.plan;
@@ -337,8 +348,13 @@ export function createMoneyUI(app) {
           : o.key === 'free'
             ? `<label class="small opt-in">tặng <input type="number" data-pl="free" min="1" max="12" value="${P.free}"> tháng</label>`
             : '';
+    const letNow = u.status === 'leased';
+    const waits = (o) => {
+      const ws = o.option.parts.map((p) => p.wait);
+      return ws.length > 2 ? `ô đầu có khách sau khoảng ${months(Math.min(...ws))}, kín hết sau ${months(Math.max(...ws))}` : `có khách sau khoảng ${ws.map(months).join(' và ')}`;
+    };
     return `<div class="block card-s plan-card">
-      <div class="row between"><b>📈 Phương án lấp ô này</b><span class="small muted">sau ${c.a.horizon} tháng</span></div>
+      <div class="row between gap-s"><b>📈 ${letNow ? 'Nếu khách trả mặt bằng này' : 'Phương án lấp ô này'}</b><span class="small muted">sau ${c.a.horizon} tháng</span></div>
       <p class="small" style="margin:6px 0">${
         c.best.key === 'wait'
           ? `Với nhu cầu hiện tại, <b>giữ nguyên và chờ</b> là phương án thu được nhiều nhất.`
@@ -351,14 +367,14 @@ export function createMoneyUI(app) {
           (o) => `<div class="opt${o === c.best ? ' best' : ''}">
           <div class="row between gap-s"><span><b>${esc(o.name)}</b>${o === c.best ? ` <span class="pill" style="--c:#237a52">${c.best.gain > 0 && c.best.gain < Math.abs(w.r.npv) * 0.03 ? 'Nhỉnh hơn' : 'Nên làm'}</span>` : ''}</span><b class="opt-v">${big(o.r.npv)}</b></div>
           <div class="opt-bar"><i style="width:${Math.max(0, (o.r.npv / max) * 100).toFixed(1)}%"></i></div>
-          <div class="row between gap-s wrap"><span class="small muted">có khách sau khoảng ${o.option.parts.map((p) => months(p.wait)).join(' và ')}${o.note ? ` · ${esc(o.note)}` : ''}</span>${btn(o)}</div>
+          <div class="row between gap-s wrap"><span class="small muted">${waits(o)}${o.note ? ` · ${esc(o.note)}` : ''}</span>${btn(o)}</div>
         </div>`,
         )
         .join('')}</div>
       <div id="plan-show">${showHTML(u, P)}</div>
       ${!P.splits.length ? '<p class="small muted" style="margin:6px 0 0">Ô này không chia được: mỗi phần cần tối thiểu 40 m², có cửa sổ và cửa riêng ra hành lang.</p>' : ''}
-      <p class="small muted" style="margin:6px 0 0">Căn cứ: 30 ngày qua có khoảng <b>${fmt(asks, 1)}</b> khách hỏi hợp cỡ ${fmt(u.area)} m²${c.opts.find((o) => o.key === 'split') ? `, và <b>${fmt(c.either, 1)}</b> khách hợp cỡ một trong hai ô sau khi chia` : ''} (dữ liệu mô phỏng)${c.own >= 1 ? `; ${u.parents ? 'các ô cỡ này' : 'ô này'} đã trống ${fmt(c.own)} tháng nên thời gian chờ được tính dài thêm` : ''}. Số tiền là giá trị quy về hiện tại, đã trừ chi phí cải tạo và hoa hồng. Đây là ước tính để so sánh, không phải cam kết.</p>
-      <div class="row gap-s wrap" style="margin-top:8px"><button class="btn btn-primary btn-sm" data-m="quote" data-id="${esc(u.id)}">📝 Lập báo giá</button></div>
+      <p class="small muted" style="margin:6px 0 0">Căn cứ: 30 ngày qua có khoảng <b>${fmt(asks, 1)}</b> khách hỏi hợp cỡ ${fmt(u.area)} m²${c.opts.find((o) => o.key === 'split') ? `, và <b>${fmt(c.either, 1)}</b> khách hợp cỡ một trong ${P.split.parts.length > 2 ? 'các' : 'hai'} ô sau khi chia` : ''} (dữ liệu mô phỏng)${c.own >= 1 ? `; ${u.parents ? 'các ô cỡ này' : 'ô này'} đã trống ${fmt(c.own)} tháng nên thời gian chờ được tính dài thêm` : ''}. Số tiền là giá trị quy về hiện tại, đã trừ chi phí cải tạo và hoa hồng. Đây là ước tính để so sánh, không phải cam kết.</p>
+      <div class="row gap-s wrap" style="margin-top:8px">${letNow ? `<button class="btn btn-primary btn-sm" data-m="leave" data-id="${esc(u.id)}">Ghi nhận khách trả mặt bằng</button><button class="btn btn-ghost btn-sm" data-m="whatif" data-id="${esc(u.id)}">Đóng</button>` : `<button class="btn btn-primary btn-sm" data-m="quote" data-id="${esc(u.id)}">📝 Lập báo giá</button>`}</div>
     </div>`;
   }
 
@@ -367,11 +383,13 @@ export function createMoneyUI(app) {
       const s = P.split;
       const i = P.splits.findIndex((x) => x.axis === s.axis && x.at === s.at);
       const seats = P.seats || [];
+      const counts = [...(P.two ? [2] : []), ...P.more.map((x) => x.n)];
       return `<div class="split-box">
-        <label class="small">Vị trí vách ngăn<input type="range" data-pl="at" min="0" max="${P.splits.length - 1}" value="${i}" ${P.splits.length < 2 ? 'disabled' : ''}></label>
+        ${counts.length > 1 ? `<div class="row between gap-s"><span class="small">Số ô sau khi chia</span><div class="seg" role="group" aria-label="Số ô sau khi chia">${counts.map((n) => `<button data-m="split-n" data-n="${n}" aria-pressed="${n === s.parts.length}"${n === P.best ? ' title="Máy đề xuất"' : ''}>${n}${n === P.best ? ' ★' : ''}</button>`).join('')}</div></div>` : ''}
+        ${s.n ? '' : `<label class="small">Vị trí vách ngăn<input type="range" data-pl="at" min="0" max="${P.splits.length - 1}" value="${i}" ${P.splits.length < 2 ? 'disabled' : ''}></label>`}
         <div class="split-parts">${s.parts.map((p, k) => `<div style="--c:${PART_COLORS[k]}"><b>${fmt(p.area)} m²</b><span class="small">${seats[k] ?? '…'} chỗ · ${p.windows} cửa sổ<br>${p.door.isNew ? 'mở cửa mới ra hành lang' : 'giữ cửa hiện có'}</span></div>`).join('')}</div>
-        <p class="small muted" style="margin:0">Vách ${fmt(s.wall, 1)} m, ${s.newDoors} cửa mới${s.moved.length ? `, bịt ${s.moved.length} cửa cũ` : ''}. Máy đã thử ${P.splits.length} vị trí vách hợp lệ (không cắt vào kính, không cắt phòng có sẵn) và chọn vị trí thu được nhiều nhất; kéo để tự chọn. Lối thoát nạn và PCCC cần đơn vị thiết kế xác nhận.</p>
-        <button class="btn btn-primary btn-sm" data-m="do-split" data-id="${esc(u.id)}">Chia ô này</button>
+        <p class="small muted" style="margin:0">Vách ${fmt(s.wall, 1)} m, ${s.newDoors} cửa mới${s.moved.length ? `, bịt ${s.moved.length} cửa cũ` : ''}. ${counts.length > 1 ? '★ là số ô thu được nhiều nhất. ' : ''}${s.n ? 'Máy chia gần đều; ô nào cũng có cửa sổ và cửa riêng ra hành lang, vách không cắt vào kính. Muốn tự chọn chỗ đặt vách: chọn 2, kéo vách, rồi chia tiếp từng nửa.' : `Máy đã thử ${P.splits.length} vị trí vách hợp lệ (không cắt vào kính, không cắt phòng có sẵn) và chọn vị trí thu được nhiều nhất; kéo để tự chọn.`} Lối thoát nạn và PCCC cần đơn vị thiết kế xác nhận.</p>
+        ${u.status === 'leased' ? '<p class="small" style="margin:0"><b>Đang xem thử.</b> Khách vẫn thuê, chưa có gì thay đổi.</p>' : `<button class="btn btn-primary btn-sm" data-m="do-split" data-id="${esc(u.id)}">${s.n ? `Chia thành ${s.n} ô` : 'Chia ô này'}</button>`}
       </div>`;
     }
     if (P.show === 'merge' && P.merge) {
@@ -391,12 +409,12 @@ export function createMoneyUI(app) {
     if (!P?.show || P.unit !== u.id) return app.showPreview(null);
     const plan = planOf(u);
     if (P.show === 'split') {
-      const r = applySplit(plan, P.split);
+      const r = P.split.n ? { plan: P.split.plan, names: P.split.parts.map((p) => p.name) } : applySplit(plan, P.split);
       if (!r) return app.showPreview(null);
-      const by = P.split.parts.map((p) => r.names.map((n) => r.plan.areas.find((x) => x.name === n)).find((x) => Math.abs(x.area - p.area) < 0.5 && samePlace(x.poly, p.poly)) || r.plan.areas.find((x) => x.name === r.names[0]));
+      const by = P.split.parts.map((p) => (p.name && r.plan.areas.find((x) => x.name === p.name)) || r.names.map((n) => r.plan.areas.find((x) => x.name === n)).find((x) => Math.abs(x.area - p.area) < 0.5 && samePlace(x.poly, p.poly)) || r.plan.areas.find((x) => x.name === r.names[0]));
       const fits = by.map((x) => fitOut(r.plan, x, state.density));
       P.seats = fits.map((f) => f.seats);
-      app.showPreview({ parts: P.split.parts.map((p, k) => ({ poly: p.poly, color: PART_COLORS[k], title: `${fmt(p.area)} m²`, sub: `${P.seats[k]} chỗ`, door: p.door })), ends: P.split.ends, hide: [u.id], fit: { pairs: fits.flatMap((f) => f.pairs), rooms: [] } });
+      app.showPreview({ parts: P.split.parts.map((p, k) => ({ poly: p.poly, color: PART_COLORS[k], title: `${fmt(p.area)} m²`, sub: `${P.seats[k]} chỗ`, door: p.door })), walls: P.split.walls, hide: [u.id], fit: { pairs: fits.flatMap((f) => f.pairs), rooms: [] } });
     } else {
       const v = state.units.get(P.merge);
       const r = applyMerge(plan, [u.label, v.label]);
@@ -404,7 +422,7 @@ export function createMoneyUI(app) {
       const m = r.plan.areas.find((x) => x.name === r.names[0]);
       const f = fitOut(r.plan, m, state.density);
       P.seats = [f.seats];
-      app.showPreview({ parts: [{ poly: m.poly, color: PART_COLORS[0], title: `${fmt(m.area)} m²`, sub: `${f.seats} chỗ` }], ends: null, gone: sharedEdges(u.poly, v.poly), hide: [u.id, v.id], fit: { pairs: f.pairs, rooms: [] } });
+      app.showPreview({ parts: [{ poly: m.poly, color: PART_COLORS[0], title: `${fmt(m.area)} m²`, sub: `${f.seats} chỗ` }], gone: sharedEdges(u.poly, v.poly), hide: [u.id, v.id], fit: { pairs: f.pairs, rooms: [] } });
     }
   }
   const samePlace = (a, b) => {
@@ -477,14 +495,16 @@ export function createMoneyUI(app) {
           <tr><td>Giá đang trả</td><td>${fmt(cur)} đ/m² · ${cur < u.price ? `thấp hơn giá chào ${fmt((1 - cur / u.price) * 100)}%` : 'bằng hoặc cao hơn giá chào'}</td></tr>
           <tr><td>Mỗi tháng</td><td><b>${big(cur * u.area)}</b>${l.assumed ? ' <span class="warn-t small">chưa nhập hợp đồng</span>' : ''}</td></tr>
         </table>
-        <div class="row gap-s wrap" style="margin-top:8px">${open ? `<button class="btn btn-primary btn-sm" data-m="deal" data-id="${esc(open.id)}">Mở đề nghị gia hạn</button>` : l.next ? '' : `<button class="btn ${left <= 12 ? 'btn-primary' : 'btn-ghost'} btn-sm" data-m="renew" data-id="${esc(u.id)}">Đề nghị gia hạn</button>`}<button class="btn btn-ghost btn-sm" data-m="lease" data-id="${esc(u.id)}">Sửa hợp đồng</button></div></div>`;
+        <div class="row gap-s wrap" style="margin-top:8px">${open ? `<button class="btn btn-primary btn-sm" data-m="deal" data-id="${esc(open.id)}">Mở đề nghị gia hạn</button>` : l.next ? '' : `<button class="btn ${left <= 12 ? 'btn-primary' : 'btn-ghost'} btn-sm" data-m="renew" data-id="${esc(u.id)}">Đề nghị gia hạn</button>`}<button class="btn btn-ghost btn-sm" data-m="lease" data-id="${esc(u.id)}">Sửa hợp đồng</button><button class="btn btn-ghost btn-sm" data-m="whatif" data-id="${esc(u.id)}" aria-pressed="${ui.whatIf === u.id}">Nếu khách trả sàn?</button></div></div>${ui.whatIf === u.id ? planCard(u) : ''}`;
     }
+    const left = u.was && u.status === 'vacant' ? `<div class="lay-draft small"><span>${esc(u.was.tenant || 'Khách cũ')} đã trả mặt bằng, mỗi tháng hụt <b>${big(u.was.monthly)}</b></span><button class="btn btn-ghost btn-sm" data-m="stay" data-id="${esc(u.id)}">↶ Hoàn tác</button></div>` : '';
     const open = store().deals({ unit: u.id, open: true });
     const deals = open.length ? `<div class="block card-s row between gap-s"><span class="small">Có ${open.length} thương vụ đang chạy cho ô này</span><button class="btn btn-primary btn-sm" data-m="deal" data-id="${esc(open[0].id)}">Mở</button></div>` : '';
-    return undo + deals + (u.status === 'vacant' ? planCard(u) : '');
+    return undo + left + deals + (u.status === 'vacant' ? planCard(u) : '');
   }
   function wireUnit(host, u) {
-    if (state.role !== 'owner' || u.status !== 'vacant') return app.showPreview(null);
+    if (ui.whatIf && ui.whatIf !== u.id) ui.whatIf = null;
+    if (state.role !== 'owner' || (u.status !== 'vacant' && ui.whatIf !== u.id)) return app.showPreview(null);
     const card = host.querySelector('.plan-card');
     if (!card) return;
     drawPreview(u);
@@ -499,7 +519,7 @@ export function createMoneyUI(app) {
     card.addEventListener('input', (e) => {
       const k = e.target.dataset.pl;
       if (k !== 'at') return;
-      ui.plan.split = ui.plan.splits[Number(e.target.value)];
+      ui.plan.split = ui.plan.two = ui.plan.splits[Number(e.target.value)];
       cancelAnimationFrame(raf);
       raf = requestAnimationFrame(() => {
         drawPreview(u);
@@ -523,12 +543,36 @@ export function createMoneyUI(app) {
     });
   }
 
+  // the tenant leaves: the space goes back on offer, the old contract is kept so that this can be taken back
+  function leave(u) {
+    if (store().deals({ unit: u.id, open: true }).length) return toast(`Ô ${u.id} đang có thương vụ, hãy kết thúc trước.`, 'warn', 5000);
+    const l = u.lease;
+    const cur = rentOf({ ...l, free: 0 }, Math.min(now(), leaseEnd(l))) || l.rent;
+    const left = Math.max(0, monthsLeft(l, now()));
+    openDialog(
+      `<form class="contact-form">${dialogHead('Khách trả mặt bằng', `Ô ${esc(u.id)} · ${fmt(u.area)} m² · ${esc(u.tenant || 'khách thuê')}`)}
+        <p>Ô chuyển thành <b>đang trống</b>, chào thuê lại từ ${monthText(now() + 1)}. Mỗi tháng hụt <b>${big(cur * u.area)}</b>${left ? `; hợp đồng còn ${left} tháng, tiền cọc và phạt trả sớm xử lý theo hợp đồng` : ''}.</p>
+        <p class="small muted">Có thể hoàn tác ngay trong ô này. Dữ liệu là mô phỏng.</p>
+        <div class="row gap-s end"><button type="button" class="btn btn-ghost" data-close>Hủy</button><button type="submit" class="btn btn-primary">Ghi nhận</button></div></form>`,
+      () => {
+        store().setUnit(u.id, { status: 'vacant', tenant: '', ready: monthText(now() + 1), heldBy: null, was: { tenant: u.tenant, lease: l, monthly: cur * u.area } });
+        const show = ui.plan?.unit === u.id ? ui.plan.show : null;
+        ui.whatIf = null;
+        ui.plan = null;
+        app.unitsChanged();
+        openPlan(u.id, show || (planState(u).split ? 'split' : null));
+        toast(`Đã ghi nhận trả mặt bằng ô ${u.id}. Dòng tiền và mô hình đã đổi theo.`, 'ok', 5000);
+      },
+    );
+  }
+
   function openPlan(id, show = null, at = null) {
     const u = state.units.get(id);
     if (!u) return;
     app.selectUnit(id, { fly: true });
+    ui.whatIf = u.status === 'leased' ? id : null;
     const P = planState(u);
-    if (at) P.split = P.splits.find((s) => s.axis === at.axis && s.at === at.at) || P.split;
+    if (at?.axis != null) P.split = P.splits.find((s) => s.axis === at.axis && s.at === at.at) || P.split;
     if (show === 'merge' && at?.other) P.merge = at.other;
     P.show = show;
     app.refreshUnit();
@@ -555,7 +599,32 @@ export function createMoneyUI(app) {
       ui.plan.show = ui.plan.show === b.dataset.k ? null : b.dataset.k;
       app.refreshUnit();
     }
-    if (m === 'do-split') app.changeFloor(state.units.get(ui.plan.unit), { op: 'split', unit: state.units.get(ui.plan.unit).label, axis: ui.plan.split.axis, at: ui.plan.split.at });
+    if (m === 'split-n' && ui.plan) {
+      const n = Number(b.dataset.n);
+      ui.plan.split = n === 2 ? ui.plan.two : ui.plan.more.find((x) => x.n === n);
+      app.refreshUnit();
+    }
+    if (m === 'whatif' && u) {
+      if (ui.whatIf === u.id) {
+        ui.whatIf = null;
+        if (ui.plan) ui.plan.show = null;
+        app.refreshUnit();
+      } else openPlan(u.id, planState(u).split ? 'split' : null);
+    }
+    if (m === 'leave' && u) leave(u);
+    if (m === 'stay' && u?.was) {
+      store().setUnit(u.id, { status: 'leased', tenant: u.was.tenant, lease: u.was.lease, ready: null, was: null });
+      ui.plan = null;
+      app.unitsChanged();
+      toast('Đã hoàn tác: khách tiếp tục thuê theo hợp đồng cũ.', 'ok');
+    }
+    if (m === 'do-split') {
+      const p = state.units.get(ui.plan.unit);
+      const s = ui.plan.split;
+      // operations made together carry one mark, so that they are taken back together
+      const g = Date.now();
+      app.changeFloor(p, s.n ? s.ops.map((o) => ({ ...o, g })) : { op: 'split', unit: p.label, axis: s.axis, at: s.at });
+    }
     if (m === 'do-merge') {
       const p = state.units.get(ui.plan.unit);
       app.changeFloor(p, { op: 'merge', units: [p.label, state.units.get(ui.plan.merge).label] }, [state.units.get(ui.plan.merge)]);
@@ -599,5 +668,9 @@ export function createMoneyUI(app) {
     return `<b>${esc(u.id)}</b> · ${esc(u.tenant || '')}<br>Hết hạn ${monthText(lastEnd(l))} · ${big(cur * u.area)}/tháng`;
   }
 
-  return { hero, tip, showcase, renderMoney, unitCard, wireUnit, onClick, findSpace, spaceHTML, openPlan, compare: (u) => compare(u, planState(u)), closePreview: () => ui.plan && (ui.plan.show = null), forget: () => (ui.plan = null), color: (u) => EXPIRY.find((e) => e.key === expiryKey(u, now())).color };
+  const closePreview = () => {
+    ui.whatIf = null;
+    if (ui.plan) ui.plan.show = null;
+  };
+  return { hero, tip, showcase, renderMoney, unitCard, wireUnit, onClick, findSpace, spaceHTML, openPlan, closePreview, compare: (u) => compare(u, planState(u)), forget: () => (ui.plan = ui.whatIf = null), color: (u) => EXPIRY.find((e) => e.key === expiryKey(u, now())).color };
 }

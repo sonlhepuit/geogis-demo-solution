@@ -121,6 +121,7 @@ export function createStore(buildingId) {
       if (patch.status && patch.status !== cur.status) {
         cur.changed = Date.now();
         if (!('lease' in patch)) delete cur.lease;
+        delete cur.was; // the tenant who left: only until something else happens to the space
       }
       db.units[id] = { ...cur, ...patch, updated: Date.now() };
       persist();

@@ -1,8 +1,8 @@
 // Leasing Twin: splitting and joining units (offline).
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { sampleDxf, parseDxf, layerSummary, recognizePlan, analyzeUnit, fitOut, polygonArea } from '../src/lease/plan.js';
-import { splitOptions, bestSplit, trySplit, applySplit, applyMerge, applyOps, neighbours, unite, cutPolygon, childNames, mergedName, undoable, encodeOps, decodeOps, entrances, LIMITS } from '../src/lease/space.js';
+import { sampleDxf, parseDxf, layerSummary, recognizePlan, analyzeUnit, fitOut, polygonArea, pointInPolygon, distToSeg } from '../src/lease/plan.js';
+import { splitOptions, bestSplit, trySplit, applySplit, applyMerge, applyOps, neighbours, unite, cutPolygon, childNames, mergedName, undoable, encodeOps, decodeOps, entrances, splitMany, ringLoops, neck, LIMITS } from '../src/lease/space.js';
 
 let n = 0;
 const ok = (m) => console.log(`ok ${++n} ${m}`);
@@ -13,6 +13,7 @@ const mk = (t) => {
 };
 const A = mk(sampleDxf('A'));
 const B = mk(sampleDxf('B'));
+const C = mk(sampleDxf('C'));
 const T7 = mk(fs.readFileSync(new URL('../public/samples/mat-bang-tang-7-mo-phong.dxf', import.meta.url), 'utf8'));
 const unit = (p, name) => p.areas.find((a) => a.name === name);
 
@@ -66,7 +67,7 @@ const big = splitOptions(B, '01');
     const r = trySplit(B, '01', 0, at);
     reasons[r.bad || 'ok'] = (reasons[r.bad || 'ok'] || 0) + 1;
     if (!r.bad)
-      for (const e of r.ends)
+      for (const e of r.walls.flat())
         for (const o of B.openings.filter((x) => x.kind === 'window' && Math.abs(x.u[1]) > 0.9 && Math.abs(x.c[0] - e[0]) < 0.5)) assert.ok(Math.abs(o.c[1] - e[1]) >= o.w / 2 + 0.1, 'partition ends on glass');
   }
   assert.ok(reasons.window && reasons.ok, JSON.stringify(reasons));
@@ -130,8 +131,8 @@ const big = splitOptions(B, '01');
   assert.deepEqual(r.plan.areas.map((a) => a.name).sort(), ['01A-01B', '02']);
   near(unit(r.plan, '01A-01B').area, unit(B, '01').area, 0.5, 'joined back');
   assert.deepEqual(unit(r.plan, '01A-01B').from, ['01']);
-  assert.deepEqual(undoable(r.done, '01A'), { i: 0, blockedBy: ['01A-01B'] });
-  assert.deepEqual(undoable(r.done, '01A-01B'), { i: 1 });
+  assert.deepEqual(undoable(r.done, '01A'), { set: [0], root: '01', blockedBy: ['01A-01B'] });
+  assert.deepEqual(undoable(r.done, '01A-01B'), { set: [1], root: '01A' });
   assert.equal(undoable(r.done, '02'), null);
   const bad = applyOps(B, [{ op: 'split', unit: '99', axis: 0, at: 900 }, ops[0]]);
   assert.equal(bad.failed.length, 1);
@@ -153,6 +154,66 @@ const big = splitOptions(B, '01');
   for (const t of ['', '19', '19~', '19~x!1', '19~s!01!7!10', '19~s!01!0!-5', '%%%~s!a!0!1', '<script>', '1~s!%zz!0!12']) assert.doesNotThrow(() => decodeOps(t));
   assert.deepEqual(decodeOps('19~s!01!7!10'), {});
   ok('floor changes survive a link; broken text is ignored');
+}
+// ---- a whole floor around the core
+{
+  const sq = (a, b) => [[a, a], [b, a], [b, b], [a, b]];
+  const ring = [[0, 0], [10, 0], [10, 10], [5, 10], [5, 7], [7, 7], [7, 3], [3, 3], [3, 7], [5, 7], [5, 10], [0, 10]];
+  near(polygonArea(ring), 84, 1e-6, 'ring area');
+  const loops = ringLoops(ring);
+  near(polygonArea(loops[0]), 100, 1e-6, 'outer loop');
+  near(polygonArea(loops[1]), 16, 1e-6, 'inner loop');
+  assert.equal(ringLoops(sq(0, 10)), null);
+  const c = cutPolygon(ring, [4, 0], [0, 1]);
+  assert.equal(c.walls.length, 2, 'a cut through the core needs a partition on both sides');
+  near(polygonArea(c.a) + polygonArea(c.b), 84, 1e-6, 'nothing lost');
+  near(Math.min(polygonArea(c.a), polygonArea(c.b)), 36, 1e-6, 'smaller piece');
+  assert.equal(cutPolygon(ring, [1, 0], [0, 1]), null, 'a line that misses the core leaves a ring');
+  // a strip 5 cm wide beside the core does not join two rooms
+  near(neck([[0, 0], [10, 0], [10, 10], [0, 10], [0, 8], [9.95, 8], [9.95, 2], [0, 2]]), 0.05, 1e-6, 'neck');
+  ok('ring: cut on both sides of the core, slivers are measured');
+}
+{
+  const two = splitOptions(C, '01');
+  assert.ok(two.length >= 10 && two.every((s) => s.walls.length === 2 && s.parts.every((p) => p.door && p.windows && neck(p.poly) >= LIMITS.neck)), `two-way cuts ${two.length}`);
+  const seen = [];
+  for (const k of [2, 3, 4, 5, 6]) {
+    const m = splitMany(C, '01', k);
+    assert.ok(m, `${k} units`);
+    assert.equal(m.parts.length, k);
+    near(m.parts.reduce((s, p) => s + p.area, 0), unit(C, '01').area, 0.5, `${k}: area adds up`);
+    // the operations give the same floor again, on any computer
+    const again = applyOps(C, decodeOps(encodeOps({ 6: m.ops }))[6]);
+    assert.equal(again.failed.length, 0);
+    assert.deepEqual(again.plan.areas.map((a) => `${a.name} ${a.area.toFixed(1)}`).sort(), m.parts.map((p) => `${p.name} ${p.area.toFixed(1)}`).sort());
+    for (const p of m.parts) {
+      const a = analyzeUnit(m.plan, unit(m.plan, p.name));
+      assert.ok(a.doors >= 1 && a.windows >= 1 && fitOut(m.plan, unit(m.plan, p.name)).seats >= 10, `${k}: ${p.name}`);
+      assert.ok(neck(p.poly) >= LIMITS.neck, `${k}: ${p.name} is one room, not two joined by a slit`);
+      // no point of one unit lies in another
+      for (const q of m.parts) if (q !== p) for (const [x, y] of p.poly) assert.ok(!pointInPolygon([x, y], q.poly) || q.poly.some((e, i) => distToSeg([x, y], e, q.poly[(i + 1) % q.poly.length]) < 0.02), 'units overlap');
+    }
+    assert.ok(!m.plan.footprint.leaked);
+    seen.push(`${k}: ${m.parts.map((p) => Math.round(p.area)).join('+')}`);
+  }
+  assert.equal(C.areas.length, 1, 'the original plan is untouched');
+  ok(`whole floor cut into ${seen.join(' | ')}`);
+}
+{
+  assert.equal(splitMany(A, '02', 3), null, '97 m² is too small for three');
+  assert.equal(splitMany(B, '01', 6), null, 'no fair cut into six');
+  assert.equal(splitMany(B, 'nope', 2), null);
+  const m = splitMany(C, '01', 4);
+  const r = applyOps(C, m.ops.map((o) => ({ ...o, g: 7 })));
+  for (const p of m.parts) assert.deepEqual(undoable(r.done, p.name), { set: [0, 1, 2], root: '01' }, 'one step back for the whole cut');
+  const part = m.parts.find((p) => splitOptions(r.plan, p.name).length);
+  const s = bestSplit(splitOptions(r.plan, part.name));
+  const more = applyOps(C, [...m.ops.map((o) => ({ ...o, g: 7 })), { op: 'split', unit: part.name, axis: s.axis, at: s.at }]);
+  assert.equal(more.failed.length, 0);
+  const other = m.parts.find((p) => p !== part).name;
+  assert.deepEqual(undoable(more.done, other).blockedBy, more.done[3].names, 'a later cut has to be taken back first');
+  assert.deepEqual(undoable(more.done, more.done[3].names[0]), { set: [3], root: part.name });
+  ok('a cut into four is one step to undo, unless one of the four was cut again');
 }
 // ---- a messier drawing with large coordinates
 {
