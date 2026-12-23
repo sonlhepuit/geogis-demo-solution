@@ -993,7 +993,8 @@ export function recognizePlan(doc, mapping, opts = {}) {
     footprint,
     deskew: skew,
     north: north ?? 0,
-    northFound: !warnings.some((w) => w.startsWith('Không thấy mũi tên')) || opts.north != null,
+    northFound: !warnings.some((w) => w.startsWith('Không thấy mũi tên')),
+    northManual: opts.north != null,
     stats: {
       faces: segs.length,
       walls: walls.length - singles,
@@ -1010,8 +1011,46 @@ export function recognizePlan(doc, mapping, opts = {}) {
   };
 }
 
+// Recompute the derived fields (bbox, footprint, areas, stats) after walls, openings, columns, cores or
+// unit outlines were edited by hand. Walls are taken as already cut at openings. Returns a new plan.
+export function finalizePlan(plan) {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  const put = (p) => {
+    minX = Math.min(minX, p[0]);
+    maxX = Math.max(maxX, p[0]);
+    minY = Math.min(minY, p[1]);
+    maxY = Math.max(maxY, p[1]);
+  };
+  for (const wl of plan.walls) [wl.a, wl.b].forEach(put);
+  if (!Number.isFinite(minX)) for (const a of plan.areas) a.poly.forEach(put);
+  const bb = Number.isFinite(minX) ? { minX, maxX, minY, maxY } : { minX: 0, maxX: 1, minY: 0, maxY: 1 };
+  const areas = plan.areas.map((a) => ({ ...a, area: polygonArea(a.poly) }));
+  const footprint = plan.walls.length ? footprintOf(plan.walls, plan.openings, bb) : null;
+  const singles = plan.walls.filter((w) => w.single).length;
+  return {
+    ...plan,
+    areas,
+    bbox: { ...bb, cx: (bb.minX + bb.maxX) / 2, cy: (bb.minY + bb.maxY) / 2 },
+    footprint,
+    stats: {
+      ...plan.stats,
+      walls: plan.walls.length - singles,
+      singles,
+      doors: plan.openings.filter((o) => o.kind === 'door').length,
+      windows: plan.openings.filter((o) => o.kind === 'window').length,
+      columns: plan.columns.length,
+      cores: plan.cores.length,
+      areas: areas.length,
+    },
+    edited: true,
+  };
+}
+
 // ---------------------------------------------------------------- leasing analytics
-export function analyzeUnit(plan, unit, { day = '2026-12-22' } = {}) {
+export function analyzeUnit(plan, unit, { day = '2026-12-22', obstacles = null, elev = 0 } = {}) {
   const poly = unit.poly;
   const nearEdge = (p, tol) => poly.some((q, i) => distToSeg(p, q, poly[(i + 1) % poly.length]) < tol);
   const center = [plan.bbox.cx, plan.bbox.cy];
@@ -1041,15 +1080,21 @@ export function analyzeUnit(plan, unit, { day = '2026-12-22' } = {}) {
   }
   // direct sun through this unit's windows, hour by hour (no shading by neighbours)
   const sunHours = { morning: 0, afternoon: 0 };
+  let shadedHours = 0;
   for (let h = 6; h <= 18; h += 0.5) {
     const s = sunPosition(siteDate(day, h));
     if (s.el < 5) continue;
     const sv = [Math.sin(s.az * RAD), Math.cos(s.az * RAD)];
-    const hit = windows.some((w) => {
+    const db = (s.az + plan.north) * RAD;
+    const te = Math.tan(s.el * RAD);
+    const facingSun = windows.filter((w) => {
       const wb = w.bearing * RAD;
       return dot(sv, [Math.sin(wb), Math.cos(wb)]) > 0.17;
     });
+    if (!facingSun.length) continue;
+    const hit = !obstacles?.length || facingSun.some((w) => !blockedBy(obstacles, w.c, elev + WINDOW_MID, Math.sin(db), Math.cos(db), te));
     if (hit) sunHours[h < 12 ? 'morning' : 'afternoon'] += 0.5;
+    else shadedHours += 0.5;
   }
   const core = plan.cores[0] ? polygonCentroid(plan.cores[0]) : center;
   const entrance = doors[0] || null;
@@ -1061,6 +1106,7 @@ export function analyzeUnit(plan, unit, { day = '2026-12-22' } = {}) {
     entrance,
     doors: doors.length,
     sunHours,
+    shadedHours,
     toCore: entrance ? len(sub(entrance.c, core)) : len(sub(labelPoint(poly), core)),
     seats: [Math.floor(unit.area / 10), Math.floor(unit.area / 7)],
     glazing: windows.reduce((s, w) => s + w.w, 0),
@@ -1091,7 +1137,86 @@ export function fitOut(plan, unit, density = 'std') {
   return { pairs: best, seats: best.length * 2, density };
 }
 
-function layoutDesks(plan, unit, D) {
+// Test fit for a tenant's brief: place meeting rooms and a pantry first (on the side away from the
+// windows, against walls, clear of doors), then fill the rest with benches.
+// need = { people, meeting (count), pantry (bool), density }.
+export const ROOMS = {
+  meeting: { w: 3.2, d: 4.0, cap: 8 },
+  pantry: { w: 3.0, d: 4.2, cap: 0 },
+};
+export function fitForNeed(plan, unit, need = {}) {
+  const want = [...Array(Math.max(0, Math.min(4, need.meeting | 0))).fill('meeting'), ...(need.pantry ? ['pantry'] : [])];
+  const poly = unit.poly;
+  const xs = poly.map((p) => p[0]);
+  const ys = poly.map((p) => p[1]);
+  const bb = { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
+  const nearBB = (a, b, m = 2) => Math.max(a[0], b[0]) > bb.minX - m && Math.min(a[0], b[0]) < bb.maxX + m && Math.max(a[1], b[1]) > bb.minY - m && Math.min(a[1], b[1]) < bb.maxY + m;
+  const walls = plan.walls.filter((w) => nearBB(w.a, w.b));
+  const wins = plan.openings.filter((o) => o.kind === 'window').map((o) => [sub(o.c, mul(o.u, o.w / 2)), add(o.c, mul(o.u, o.w / 2))]).filter(([a, b]) => nearBB(a, b, 1));
+  const doors = plan.openings.filter((o) => o.kind === 'door' && nearBB(o.c, o.c, 2));
+  const solids = [...plan.columns, ...plan.cores];
+  const placed = [];
+  const overlaps = (r, q) => r[0] < q[2] - 0.01 && r[2] > q[0] + 0.01 && r[1] < q[3] - 0.01 && r[3] > q[1] + 0.01;
+  const rectOk = (r) => {
+    if (placed.some((q) => overlaps(r, q.rect))) return false;
+    const nx = Math.ceil((r[2] - r[0]) / 0.45) + 1;
+    const ny = Math.ceil((r[3] - r[1]) / 0.45) + 1;
+    for (let i = 0; i < nx; i++)
+      for (let j = 0; j < ny; j++) {
+        const p = [r[0] + 0.12 + ((r[2] - r[0] - 0.24) * i) / (nx - 1), r[1] + 0.12 + ((r[3] - r[1] - 0.24) * j) / (ny - 1)];
+        if (!pointInPolygon(p, poly)) return false;
+        if (walls.some((w) => distToSeg(p, w.a, w.b) < w.t / 2 + 0.03)) return false;
+        if (doors.some((d) => len(sub(p, d.c)) < d.w / 2 + 1.0)) return false;
+        if (solids.some((s) => pointInPolygon(p, s))) return false;
+      }
+    return true;
+  };
+  const touches = (a, b) => walls.some((w) => distToSeg(mul(add(a, b), 0.5), w.a, w.b) < w.t / 2 + 0.3);
+  for (const kind of want) {
+    const R = ROOMS[kind];
+    let best = null;
+    for (const [W, H] of [[R.w, R.d], [R.d, R.w]])
+      for (let x0 = bb.minX; x0 + W <= bb.maxX + 1e-6; x0 += 0.5)
+        for (let y0 = bb.minY; y0 + H <= bb.maxY + 1e-6; y0 += 0.5) {
+          const r = [x0, y0, x0 + W, y0 + H];
+          const c = [x0 + W / 2, y0 + H / 2];
+          const wd = wins.length ? Math.min(...wins.map(([a, b]) => distToSeg(c, a, b))) : 6;
+          const corners = [[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]];
+          let score = Math.min(wd, 9);
+          for (let i = 0; i < 4; i++) if (touches(corners[i], corners[(i + 1) % 4])) score += 1.5;
+          if (placed.some((q) => !overlaps(r, q.rect) && Math.max(r[0], q.rect[0]) <= Math.min(r[2], q.rect[2]) + 0.05 && Math.max(r[1], q.rect[1]) <= Math.min(r[3], q.rect[3]) + 0.05)) score += 1.2;
+          if (best && score <= best.score) continue;
+          if (rectOk(r)) best = { score, rect: r };
+        }
+    if (best) placed.push({ kind, rect: best.rect });
+  }
+  const order = Object.keys(DENSITY);
+  const upto = Math.max(0, order.indexOf(need.density || 'std'));
+  let pairs = null;
+  for (let i = 0; i <= upto; i++) {
+    const r = layoutDesks(plan, unit, DENSITY[order[i]], placed.map((q) => q.rect));
+    if (!pairs || r.length > pairs.length) pairs = r;
+  }
+  const rooms = placed.map(({ kind, rect: r }) => ({ kind, cap: ROOMS[kind].cap, rect: r, poly: [[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]] }));
+  const seats = pairs.length * 2;
+  return { pairs, seats, rooms, density: need.density || 'std', need, missing: want.length - rooms.length, fits: seats >= (need.people || 0) && rooms.length === want.length };
+}
+
+// Monthly cost of a unit (simulated tariff): rent + service charge + parking + VAT, deposit in months.
+export const COST = { service: 95000, vat: 0.1, car: 1500000, bike: 120000, deposit: 3 };
+export function leaseCost(unit, { people = 0, cars } = {}) {
+  const rent = unit.price * unit.area;
+  const service = COST.service * unit.area;
+  const nCars = cars ?? Math.max(1, Math.round(unit.area / 100));
+  const nBikes = Math.round(people * 0.6);
+  const parking = nCars * COST.car + nBikes * COST.bike;
+  const vat = (rent + service) * COST.vat;
+  const total = rent + service + parking + vat;
+  return { rent, service, parking, nCars, nBikes, vat, total, deposit: (rent + service) * COST.deposit, perPerson: people ? total / people : null };
+}
+
+// extra: rectangles [x0, y0, x1, y1] kept clear (rooms placed by fitForNeed), with an aisle around them
+function layoutDesks(plan, unit, D, extra = []) {
   const poly = unit.poly;
   const xs = poly.map((p) => p[0]);
   const ys = poly.map((p) => p[1]);
@@ -1117,7 +1242,8 @@ function layoutDesks(plan, unit, D) {
     pointInPolygon(p, poly) &&
     segs.every(([a, b, r]) => distToSeg(p, a, b) >= r) &&
     doors.every(([c, r]) => near(p, c) >= r) &&
-    !solids.some((s) => pointInPolygon(p, s) || s.some((q, i) => distToSeg(p, q, s[(i + 1) % s.length]) < 0.3));
+    !solids.some((s) => pointInPolygon(p, s) || s.some((q, i) => distToSeg(p, q, s[(i + 1) % s.length]) < 0.3)) &&
+    !extra.some(([x0, y0, x1, y1]) => p[0] > x0 - 0.6 && p[0] < x1 + 0.6 && p[1] > y0 - 0.6 && p[1] < y1 + 0.6);
   const cellOk = (c, w) => {
     const ha = w / 2;
     // sample points no further apart than the thinnest obstacle band (0.6 m), so thin walls cannot slip between them
@@ -1148,11 +1274,48 @@ function layoutDesks(plan, unit, D) {
   return best;
 }
 
+// ---------------------------------------------------------------- shading by neighbouring buildings
+// obstacles: [{ poly, h }] in plan metres (h = roof height above ground). A point at height z is shaded
+// when the ray towards the sun (drawing direction vx, vy; rising tanEl per metre) enters a building
+// before climbing above its roof.
+export function blockedBy(obstacles, p, z, vx, vy, tanEl) {
+  if (!obstacles?.length || tanEl <= 0) return false;
+  for (const o of obstacles) {
+    if (o.h <= z) continue;
+    if (!o.bb) {
+      const xs = o.poly.map((q) => q[0]);
+      const ys = o.poly.map((q) => q[1]);
+      o.bb = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+    }
+    const reach = (o.h - z) / tanEl;
+    const ex = p[0] + vx * reach;
+    const ey = p[1] + vy * reach;
+    if (Math.max(p[0], ex) < o.bb[0] || Math.min(p[0], ex) > o.bb[2] || Math.max(p[1], ey) < o.bb[1] || Math.min(p[1], ey) > o.bb[3]) continue;
+    const P = o.poly;
+    for (let i = 0; i < P.length; i++) {
+      const a = P[i];
+      const b = P[(i + 1) % P.length];
+      const sx = b[0] - a[0];
+      const sy = b[1] - a[1];
+      const den = vx * sy - vy * sx;
+      if (Math.abs(den) < 1e-12) continue;
+      const qx = a[0] - p[0];
+      const qy = a[1] - p[1];
+      const t = (qx * sy - qy * sx) / den;
+      if (t <= 0 || t > reach) continue;
+      const u = (qx * vy - qy * vx) / den;
+      if (u >= 0 && u <= 1) return true;
+    }
+  }
+  return false;
+}
+export const WINDOW_MID = 0.3 + (0.6 + 2.7) / 2; // window centre above floor level (slab + sill..head)
+
 // ---------------------------------------------------------------- sun map
 // Direct-sun hours on a grid over the floor, at desk height, for one day. Rays toward the sun are cast
 // in plan; a cell is lit when the first thing the ray meets is a window and the ray passes the glass
 // between sill and head height. Neighbouring buildings are not considered.
-export function sunMap(plan, day, { step = 0.5, from = 6, to = 18, dt = 0.5, height = 0.75 } = {}) {
+export function sunMap(plan, day, { step = 0.5, from = 6, to = 18, dt = 0.5, height = 0.75, obstacles = null, elev = 0 } = {}) {
   const bb = plan.bbox;
   const nx = Math.max(1, Math.ceil((bb.maxX - bb.minX) / step));
   const ny = Math.max(1, Math.ceil((bb.maxY - bb.minY) / step));
@@ -1160,7 +1323,8 @@ export function sunMap(plan, day, { step = 0.5, from = 6, to = 18, dt = 0.5, hei
   const push = (a, b, win) => segs.push(a[0], a[1], b[0], b[1], win);
   for (const w of plan.walls) push(w.a, w.b, 0);
   for (const s of [...plan.columns, ...plan.cores]) s.forEach((q, i) => push(q, s[(i + 1) % s.length], 0));
-  for (const o of plan.openings) if (o.kind === 'window') push(sub(o.c, mul(o.u, o.w / 2)), add(o.c, mul(o.u, o.w / 2)), 1);
+  const wins = plan.openings.filter((o) => o.kind === 'window');
+  wins.forEach((o, i) => push(sub(o.c, mul(o.u, o.w / 2)), add(o.c, mul(o.u, o.w / 2)), i + 1));
   const S = new Float64Array(segs);
   const n = S.length / 5;
   const times = [];
@@ -1170,6 +1334,11 @@ export function sunMap(plan, day, { step = 0.5, from = 6, to = 18, dt = 0.5, hei
     const b = (s.az + plan.north) * RAD;
     times.push([Math.sin(b), Math.cos(b), Math.tan(s.el * RAD)]);
   }
+  // per window and time: is the window itself in the shadow of a neighbouring building?
+  const T = times.length;
+  const blk = obstacles?.length ? new Uint8Array(wins.length * T) : null;
+  if (blk) wins.forEach((o, k) => times.forEach(([vx, vy, te], ti) => (blk[k * T + ti] = blockedBy(obstacles, o.c, elev + WINDOW_MID, vx, vy, te) ? 1 : 0)));
+  let shadedHits = 0;
   const hours = new Float32Array(nx * ny);
   const inside = new Uint8Array(nx * ny);
   const inFp = plan.footprint && !plan.footprint.leaked ? plan.footprint.inside : () => true;
@@ -1181,7 +1350,8 @@ export function sunMap(plan, day, { step = 0.5, from = 6, to = 18, dt = 0.5, hei
       if (!inFp([px, py])) continue;
       inside[j * nx + i] = 1;
       let lit = 0;
-      for (const [vx, vy, tanEl] of times) {
+      for (let ti = 0; ti < T; ti++) {
+        const [vx, vy, tanEl] = times[ti];
         let tMin = Infinity;
         let win = 0;
         for (let k = 0; k < n; k++) {
@@ -1202,13 +1372,16 @@ export function sunMap(plan, day, { step = 0.5, from = 6, to = 18, dt = 0.5, hei
         }
         if (win) {
           const z = height + tMin * tanEl;
-          if (z > OPENING.sill && z < OPENING.head) lit += dt;
+          if (z > OPENING.sill && z < OPENING.head) {
+            if (blk && blk[(win - 1) * T + ti]) shadedHits++;
+            else lit += dt;
+          }
         }
       }
       hours[j * nx + i] = lit;
       if (lit > max) max = lit;
     }
-  return { nx, ny, step, minX: bb.minX, minY: bb.minY, hours, inside, max, day };
+  return { nx, ny, step, minX: bb.minX, minY: bb.minY, hours, inside, max, day, shaded: !!blk, shadedHits };
 }
 
 // Average sun hours and share of the unit with more than `glare` hours of direct sun.

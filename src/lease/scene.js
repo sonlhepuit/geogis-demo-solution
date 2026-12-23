@@ -40,6 +40,12 @@ const M = {
   desk: new THREE.MeshStandardMaterial({ color: 0xeadfce, roughness: 0.6 }),
   chair: new THREE.MeshStandardMaterial({ color: 0x3a4351, roughness: 0.7 }),
   screen: new THREE.MeshStandardMaterial({ color: 0x15191f, roughness: 0.3, metalness: 0.4, emissive: 0x000000 }),
+  roomGlass: new THREE.MeshStandardMaterial({ color: 0xbfe3f5, transparent: true, opacity: 0.28, roughness: 0.05, metalness: 0.2, depthWrite: false, side: THREE.DoubleSide }),
+  roomFrame: new THREE.MeshStandardMaterial({ color: 0x46505c, roughness: 0.5, metalness: 0.5 }),
+  meetFloor: new THREE.MeshStandardMaterial({ color: 0x8fb3d9, roughness: 0.9 }),
+  pantryFloor: new THREE.MeshStandardMaterial({ color: 0xe8c48a, roughness: 0.9 }),
+  meetTable: new THREE.MeshStandardMaterial({ color: 0x6b4f3a, roughness: 0.5 }),
+  realRoad: new THREE.MeshStandardMaterial({ color: 0xa3a9b2, roughness: 1 }),
 };
 const SHELL = { color: 0x6b9cc2, opacity: 0.62 };
 const LINE2D = new THREE.LineBasicMaterial({ color: 0x1b4f8a });
@@ -161,6 +167,7 @@ export class LeaseScene {
     g.position.y = -0.06;
     g.receiveShadow = true;
     this.world.add(g);
+    this.synth = [];
     const plaza = new THREE.Mesh(new THREE.PlaneGeometry(96, 84), M.plaza);
     plaza.rotation.x = -Math.PI / 2;
     plaza.position.y = -0.04;
@@ -172,6 +179,7 @@ export class LeaseScene {
       r.position.set(x, -0.03, z);
       r.receiveShadow = true;
       this.world.add(r);
+      this.synth.push(r);
     }
     // neighbouring blocks (simulated) so that views and shadows have some context
     const rand = rng(7);
@@ -193,6 +201,7 @@ export class LeaseScene {
       ctx.add(b);
     }
     this.world.add(ctx);
+    this.synth.push(ctx);
     // street trees
     const spots = [];
     for (let s = -380; s <= 380; s += 11) {
@@ -213,6 +222,78 @@ export class LeaseScene {
     });
     canopy.castShadow = trunk.castShadow = true;
     this.world.add(canopy, trunk);
+    this.synth.push(canopy, trunk);
+  }
+
+  // Real surroundings from OpenStreetMap (osm.js loadContext): extruded buildings and street ribbons,
+  // replacing the simulated blocks. Coordinates are plan metres.
+  setContext(ctx) {
+    if (this.real) {
+      this.real.forEach((m) => {
+        m.geometry.dispose();
+        this.world.remove(m);
+      });
+      this.real = null;
+    }
+    this.synth.forEach((o) => (o.visible = !ctx));
+    if (!ctx) return;
+    const [ox, oy] = this.origin || [0, 0];
+    const parts = [];
+    for (const b of ctx.buildings) {
+      const shape = new THREE.Shape(b.poly.map((p) => new THREE.Vector2(p[0] - ox, p[1] - oy)));
+      const gm = new THREE.ExtrudeGeometry(shape, { depth: Math.max(1, b.h - b.minH), bevelEnabled: false });
+      gm.rotateX(-Math.PI / 2);
+      gm.translate(0, b.minH, 0);
+      gm.deleteAttribute('uv');
+      parts.push(gm);
+    }
+    const out = [];
+    if (parts.length) {
+      const merged = mergeGeometries(parts);
+      parts.forEach((p) => p.dispose());
+      const mesh = new THREE.Mesh(merged, M.context);
+      mesh.castShadow = mesh.receiveShadow = true;
+      out.push(mesh);
+    }
+    const pos = [];
+    for (const r of ctx.roads) {
+      for (let i = 0; i + 1 < r.pts.length; i++) {
+        const [ax, ay] = r.pts[i];
+        const [bx, by] = r.pts[i + 1];
+        const L = Math.hypot(bx - ax, by - ay);
+        if (L < 0.01) continue;
+        const nx = (-(by - ay) / L) * (r.w / 2);
+        const ny = ((bx - ax) / L) * (r.w / 2);
+        const y = r.w > 8 ? -0.02 : -0.025;
+        // extend each segment by half a width so consecutive segments overlap at bends
+        const ex = ((bx - ax) / L) * (r.w / 2);
+        const ey = ((by - ay) / L) * (r.w / 2);
+        const q = [
+          [ax - ex + nx, ay - ey + ny],
+          [ax - ex - nx, ay - ey - ny],
+          [bx + ex - nx, by + ey - ny],
+          [bx + ex + nx, by + ey + ny],
+        ].map(([x, yy]) => [x - ox, y, -(yy - oy)]);
+        for (const k of [0, 1, 2, 0, 2, 3]) pos.push(...q[k]);
+      }
+    }
+    if (pos.length) {
+      const gm = new THREE.BufferGeometry();
+      gm.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      gm.computeVertexNormals();
+      const mesh = new THREE.Mesh(gm, M.realRoad);
+      mesh.material.side = THREE.DoubleSide;
+      mesh.receiveShadow = true;
+      out.push(mesh);
+    }
+    out.forEach((m) => this.world.add(m));
+    this.real = out;
+  }
+
+  // JPEG of the current view (for brochures / share images)
+  snapshot(quality = 0.88) {
+    this.renderer.render(this.scene, this.camera);
+    return this.renderer.domElement.toDataURL('image/jpeg', quality);
   }
 
   // building = { floors: [{ n, elev, h, key, podium }], plans: { key: plan }, name }
@@ -565,9 +646,11 @@ export class LeaseScene {
     for (const c of [...this.extras.children]) {
       c.geometry?.dispose();
       if (c.material?.map) c.material.map.dispose();
+      c.element?.remove();
       this.extras.remove(c);
     }
     this.desks = null;
+    this.rooms = null;
     this.sunLayer = null;
   }
 
@@ -580,8 +663,18 @@ export class LeaseScene {
       });
       this.desks = null;
     }
+    if (this.rooms) {
+      this.rooms.forEach((o) => {
+        o.geometry?.dispose();
+        o.element?.remove();
+        this.extras.remove(o);
+      });
+      this.rooms = null;
+    }
     const f = this.current;
-    if (!f || !fit?.pairs.length) return;
+    if (!f || !fit) return;
+    if (fit.rooms?.length) this.setRooms(fit.rooms, f);
+    if (!fit.pairs?.length) return;
     const n = fit.pairs.length * 2;
     const top = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.04, 0.7), M.desk, n);
     const leg = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.7, 0.04), M.desk, n);
@@ -618,6 +711,62 @@ export class LeaseScene {
       m.instanceMatrix.needsUpdate = true;
       this.extras.add(m);
     }
+  }
+
+  // glass meeting rooms and a pantry from fitForNeed()
+  setRooms(rooms, f) {
+    const base = f.elev + 0.3;
+    const objs = [];
+    const H = 2.7;
+    for (const r of rooms) {
+      const [x0, y0, x1, y1] = r.rect;
+      const [cx, cz] = this.to3((x0 + x1) / 2, (y0 + y1) / 2);
+      const W = x1 - x0;
+      const D = y1 - y0;
+      const floor = new THREE.Mesh(new THREE.BoxGeometry(W - 0.1, 0.03, D - 0.1), r.kind === 'meeting' ? M.meetFloor : M.pantryFloor);
+      floor.position.set(cx, base + 0.02, cz);
+      floor.receiveShadow = true;
+      objs.push(floor);
+      // glass partitions with a slim frame on top; the side facing the open office gets a door gap
+      for (const [px, pz, w, d] of [[cx, cz - D / 2, W, 0.05], [cx, cz + D / 2, W, 0.05], [cx - W / 2, cz, 0.05, D], [cx + W / 2, cz, 0.05, D]]) {
+        const g = new THREE.Mesh(new THREE.BoxGeometry(w, H, d), M.roomGlass);
+        g.position.set(px, base + H / 2, pz);
+        g.renderOrder = 4;
+        const top = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, 0.06, d + 0.04), M.roomFrame);
+        top.position.set(px, base + H, pz);
+        objs.push(g, top);
+      }
+      if (r.kind === 'meeting') {
+        const long = W >= D;
+        const tbl = new THREE.Mesh(new THREE.BoxGeometry(long ? W - 1.6 : 1.0, 0.05, long ? 1.0 : D - 1.6), M.meetTable);
+        tbl.position.set(cx, base + 0.74, cz);
+        tbl.castShadow = true;
+        objs.push(tbl);
+        const nSide = Math.max(2, Math.floor(((long ? W : D) - 1.6) / 0.7));
+        for (let i = 0; i < nSide; i++)
+          for (const side of [-1, 1]) {
+            const t = -((long ? W : D) - 1.6) / 2 + 0.35 + (i * ((long ? W : D) - 2.3)) / Math.max(1, nSide - 1);
+            const ch = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.45, 0.45), M.chair);
+            ch.position.set(cx + (long ? t : side * 0.85), base + 0.25, cz + (long ? side * 0.85 : t));
+            objs.push(ch);
+          }
+      } else {
+        const counter = new THREE.Mesh(new THREE.BoxGeometry(W >= D ? W - 0.4 : 0.6, 0.9, W >= D ? 0.6 : D - 0.4), M.desk);
+        counter.position.set(W >= D ? cx : cx - W / 2 + 0.4, base + 0.45, W >= D ? cz - D / 2 + 0.4 : cz);
+        counter.castShadow = true;
+        const table = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.05, 20), M.meetTable);
+        table.position.set(cx + (W >= D ? 0 : 0.4), base + 0.74, cz + (W >= D ? 0.4 : 0));
+        objs.push(counter, table);
+      }
+      const el = document.createElement('div');
+      el.className = `room-label ${r.kind}`;
+      el.textContent = r.label || (r.kind === 'meeting' ? `Họp ${r.cap}` : 'Pantry');
+      const lab = new CSS2DObject(el);
+      lab.position.set(cx, base + H + 0.4, cz);
+      objs.push(lab);
+    }
+    objs.forEach((o) => this.extras.add(o));
+    this.rooms = objs;
   }
 
   // sun map from sunMap(): coloured texture laid on the floor

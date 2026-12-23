@@ -1,0 +1,158 @@
+/* 2D correction editor (Leasing Twin) */
+.led {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: 13px;
+}
+.led-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+.led-title { display: flex; flex-direction: column; line-height: 1.2; min-width: 0; }
+.led-title b { font-size: 14px; }
+.led-title span { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+.led-tools { display: flex; gap: 2px; background: var(--surface-2); border-radius: 10px; padding: 3px; overflow-x: auto; scrollbar-width: none; }
+.led-tools::-webkit-scrollbar { display: none; }
+.led-tools button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: 600 12px var(--font);
+  padding: 6px 9px;
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex: none;
+}
+.led-tools button:hover { color: var(--ink); }
+.led-tools button[aria-pressed='true'] { background: var(--surface); color: var(--brand); box-shadow: var(--shadow); }
+.led-act { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.led-ib {
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+.led-ib:hover:not(:disabled) { background: var(--surface-2); }
+.led-ib:disabled { opacity: 0.4; cursor: default; }
+
+.led-body { flex: 1; min-height: 0; display: flex; }
+.led-board { position: relative; flex: 1; min-width: 0; background: var(--bg); overflow: hidden; }
+.led-svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; user-select: none; cursor: crosshair; outline: none; }
+.led-svg[data-tool='select'] { cursor: default; }
+.led-svg.panning { cursor: grabbing; }
+
+.led-world path,
+.led-world polygon,
+.led-world line,
+.led-world circle { vector-effect: non-scaling-stroke; }
+.led-bg { fill: none; stroke: #8d97a8; stroke-width: 0.8; opacity: 0.45; }
+.led-area { fill: rgba(46, 125, 209, 0.08); stroke: #2e7dd1; stroke-width: 1.2; stroke-dasharray: 5 4; }
+.led-wall { fill: var(--ink-2); stroke: none; }
+.led-wall.single { fill: #6b7a90; }
+.led-col { fill: #4a5568; }
+.led-core { fill: #c9d1dc; stroke: #8d97a8; stroke-width: 1; }
+.led-op-window { fill: #cfe8ff; stroke: #2e7dd1; stroke-width: 1; }
+.led-op-glass { stroke: #2e7dd1; stroke-width: 1.4; }
+.led-op-door { fill: var(--surface); stroke: #8a5a2b; stroke-width: 0.8; }
+.led-op-arc { fill: none; stroke: #8a5a2b; stroke-width: 1; stroke-dasharray: 3 2; }
+.led-op-leaf { stroke: #8a5a2b; stroke-width: 2; }
+.led-hl { fill: rgba(240, 160, 40, 0.35); stroke: #e08a10; stroke-width: 2.2; }
+.led-hov-i { fill: rgba(14, 124, 134, 0.12); stroke: var(--brand); stroke-width: 1.4; stroke-dasharray: 4 3; }
+.led-ghost { fill: rgba(14, 124, 134, 0.35); stroke: var(--brand); stroke-width: 1.4; }
+.led-ghost-area { fill: rgba(46, 125, 209, 0.16); stroke: #2e7dd1; stroke-width: 1.6; }
+.led-ghost-op { opacity: 0.75; }
+polygon.led-ghost-op { fill: rgba(14, 124, 134, 0.35); stroke: var(--brand); }
+.led-vtx { fill: #2e7dd1; stroke: #fff; stroke-width: 1.5; }
+.led-north-line { stroke: #d64545; stroke-width: 1.6; stroke-dasharray: 6 4; }
+.led-snap { fill: none; stroke: #e08a10; stroke-width: 2; }
+.led-len { font: 700 12px var(--font); fill: var(--ink); paint-order: stroke; stroke: var(--surface); stroke-width: 4px; text-anchor: middle; }
+.led-lbl { font: 700 12px var(--font); fill: #1b4f8a; text-anchor: middle; paint-order: stroke; stroke: var(--bg); stroke-width: 3px; pointer-events: none; }
+.led-lbl.sel { fill: #c26b00; }
+.led-lbl-s { font-weight: 500; font-size: 10.5px; fill: var(--muted); }
+
+.led-north {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  cursor: pointer;
+}
+.led-north text { fill: var(--ink); }
+.led-north-g { transition: transform 0.2s; }
+.led-status {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  justify-content: space-between;
+  pointer-events: none;
+  font-size: 12px;
+  color: var(--muted);
+}
+.led-status span { background: color-mix(in srgb, var(--surface) 88%, transparent); padding: 3px 8px; border-radius: 6px; }
+.led-status b { background: color-mix(in srgb, var(--surface) 88%, transparent); padding: 3px 8px; border-radius: 6px; font-weight: 600; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+
+.led-insp { width: 250px; flex: none; border-left: 1px solid var(--line); overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 10px; background: var(--surface); }
+.led-sec { display: flex; flex-direction: column; gap: 6px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.led-sec:last-child { border-bottom: 0; }
+.led-sec-h { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.led-insp label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.led-insp input,
+.led-insp select { font: inherit; font-size: 13px; padding: 5px 7px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--ink); width: 100%; }
+.led-kv { display: flex; justify-content: space-between; gap: 8px; font-size: 12.5px; }
+.led-kv span { color: var(--muted); }
+.led-kv b { font-variant-numeric: tabular-nums; }
+.led-chips { display: flex; gap: 4px; flex-wrap: wrap; }
+.led-chips button { border: 1px solid var(--line); background: var(--surface); color: var(--ink-2); border-radius: 999px; padding: 3px 9px; font: 600 11.5px var(--font); cursor: pointer; }
+.led-chips button[aria-pressed='true'] { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); }
+.led-del { padding: 3px 10px; color: var(--danger); }
+.led-dirty { font-size: 11px; color: #c26b00; font-weight: 700; }
+.led-muted { margin: 0; color: var(--muted); font-size: 12px; }
+.led-link { border: 0; background: none; color: var(--brand); font: 700 12px var(--font); padding: 0; cursor: pointer; }
+.led-link:disabled { color: var(--muted); cursor: default; }
+
+@media (max-width: 860px) {
+  .led-bar { padding: 6px 8px; gap: 6px; }
+  .led-title { display: none; }
+  .led-tools { order: 2; width: 100%; }
+  .led-tools button span { font-size: 11.5px; }
+  .led-act { margin-left: 0; width: 100%; justify-content: flex-end; }
+  .led-act .btn { padding: 6px 10px; }
+  .led-body { flex-direction: column; }
+  .led-insp { width: auto; max-height: 34%; border-left: 0; border-top: 1px solid var(--line); flex-direction: row; flex-wrap: wrap; align-content: flex-start; padding: 8px; gap: 8px; }
+  .led-insp .led-sec { flex: 1 1 160px; border-bottom: 0; padding-bottom: 0; }
+  .led-status span { display: none; }
+  .led-north { width: 40px; height: 40px; top: 8px; right: 8px; }
+  .led-north svg { width: 32px; height: 32px; }
+}

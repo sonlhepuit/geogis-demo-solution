@@ -28,8 +28,9 @@ $('hx-stats').innerHTML = stats.map(([v, l]) => `<div><dt data-count="${typeof v
 const SLIDES = [
   { img: 'shots/lighting-3d.jpg', title: 'Smart Lighting Twin · bản đồ 3D', sub: '1.500 đèn, tủ điện, cảnh báo nhấp nháy theo thời gian thực', href: 'demos/lighting/', url: 'demos/lighting · 3D' },
   { img: 'shots/lighting-field.jpg', title: 'Giao việc & lộ trình cho thợ', sub: 'Gợi ý thợ gần nhất, dẫn đường, check-in tại hiện trường', href: 'demos/lighting/', url: 'demos/lighting · app thợ' },
-  { img: 'shots/lease-floor.jpg', title: 'Leasing Twin · bản vẽ 2D → tầng 3D', sub: 'Đọc DXF, dựng tường, cửa, kính; từng ô có diện tích, hướng, giờ nắng', href: 'demos/lease/', url: 'demos/lease · tầng' },
-  { img: 'shots/lease-building.jpg', title: 'Leasing Twin · tầng còn ô trống', sub: 'Stacking plan theo trạng thái, bấm tầng để xem mặt bằng, gửi link từng ô', href: 'demos/lease/', url: 'demos/lease · toàn tòa' },
+  { img: 'shots/lease-floor.jpg', title: 'Leasing Twin · bố trí theo nhu cầu khách', sub: 'Bản vẽ DXF/PDF → tầng 3D; nhập số người, phòng họp, pantry → xếp thử, chi phí, nắng', href: 'demos/lease/', url: 'demos/lease · tầng' },
+  { img: 'shots/lease-building.jpg', title: 'Leasing Twin · tòa nhà giữa bối cảnh thật', sub: 'Stacking plan, nhà lân cận từ OpenStreetMap che nắng, brochure PDF, link từng ô', href: 'demos/lease/', url: 'demos/lease · toàn tòa' },
+  { img: 'shots/lease-admin.jpg', title: 'Leasing Twin · chủ tòa biết khách quan tâm ô nào', sub: 'Lượt xem, lead, phễu chuyển đổi, sửa giá và trạng thái, mã nhúng website', href: 'demos/lease/', url: 'demos/lease · quản trị' },
   { img: 'shots/report-ops.jpg', title: 'Field Report Hub · phản ánh hiện trường', sub: 'AI phân loại, gộp báo trùng, chuyển đơn vị, theo dõi hạn xử lý', href: 'demos/report/', url: 'demos/report' },
   { img: 'shots/sat-swipe.jpg', title: 'Sat Change Monitor · ảnh vệ tinh thật', sub: 'Sentinel-2 2020 → 2025: tách vùng xây dựng mới, mất cây xanh, lấp mặt nước', href: 'demos/sat/', url: 'demos/sat' },
   { img: 'shots/odoo-invoice.jpg', title: 'Odoo AI Copilot · hóa đơn → bút toán', sub: 'Đọc XML hóa đơn điện tử, đối chiếu PO, đề xuất hạch toán, đẩy sang Odoo', href: 'demos/odoo/', url: 'demos/odoo' },
