@@ -28,6 +28,8 @@ $('hx-stats').innerHTML = stats.map(([v, l]) => `<div><dt data-count="${typeof v
 const SLIDES = [
   { img: 'shots/lighting-3d.jpg', title: 'Smart Lighting Twin · bản đồ 3D', sub: '1.500 đèn, tủ điện, cảnh báo nhấp nháy theo thời gian thực', href: 'demos/lighting/', url: 'demos/lighting · 3D' },
   { img: 'shots/lighting-field.jpg', title: 'Giao việc & lộ trình cho thợ', sub: 'Gợi ý thợ gần nhất, dẫn đường, check-in tại hiện trường', href: 'demos/lighting/', url: 'demos/lighting · app thợ' },
+  { img: 'shots/lease-money.jpg', title: 'Leasing Twin · ô trống đang làm mất bao nhiêu tiền', sub: 'Hợp đồng sắp hết hạn tô ngay trên 3D, dòng tiền 12 tháng, việc nên làm trước (mô phỏng)', href: 'demos/lease/', url: 'demos/lease · dòng tiền' },
+  { img: 'shots/lease-split.jpg', title: 'Leasing Twin · chia ô khó cho thuê ngay trên 3D', sub: 'So bằng tiền: chờ, giảm giá, tặng tháng miễn phí, chia hoặc gộp ô', href: 'demos/lease/', url: 'demos/lease · phương án' },
   { img: 'shots/lease-floor.jpg', title: 'Leasing Twin · bố trí theo nhu cầu khách', sub: 'Bản vẽ DXF/PDF → tầng 3D; nhập số người, phòng họp, pantry → xếp thử, chi phí, nắng', href: 'demos/lease/', url: 'demos/lease · tầng' },
   { img: 'shots/lease-furnish.jpg', title: 'Leasing Twin · khách tự kê thử nội thất', sub: 'Kéo thả bàn, phòng họp, pantry trên mặt bằng; so sánh và gửi phương án bằng link', href: 'demos/lease/', url: 'demos/lease · nội thất' },
   { img: 'shots/lease-building.jpg', title: 'Leasing Twin · tòa nhà giữa bối cảnh thật', sub: 'Stacking plan, nhà lân cận từ OpenStreetMap che nắng, brochure PDF, link từng ô', href: 'demos/lease/', url: 'demos/lease · toàn tòa' },

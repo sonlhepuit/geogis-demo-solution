@@ -2,6 +2,7 @@
 // the whole flow (landlord edits availability, tenant leaves a request, landlord sees views and leads)
 // without a server. A real deployment replaces this module with an API + database + login.
 // Seeded history is flagged `sim: true` and labelled "mô phỏng" in the UI.
+import { ASSUME, asLease, effective, monthOf, settle, termsOf } from './finance.js';
 
 const NS = 'leasetwin.v1';
 const DAY = 86400000;
@@ -45,6 +46,8 @@ export const LEAD_STATUS = {
   lost: 'Không phù hợp',
 };
 export const SOURCES = { web: 'Trang web', link: 'Link chia sẻ', embed: 'Website chủ tòa (nhúng)', brochure: 'Brochure PDF', broker: 'Link môi giới', channel: 'Kênh phân phối' };
+export const DEAL_STATUS = { approval: 'Chờ duyệt giá', sent: 'Đã gửi khách', counter: 'Khách trả giá', agreed: 'Đã thống nhất', signed: 'Đã ký', lost: 'Dừng' };
+export const OPEN_DEALS = ['approval', 'sent', 'counter', 'agreed'];
 export const HOLD_STATUS = { pending: 'Chờ duyệt', approved: 'Đang giữ', rejected: 'Từ chối', released: 'Đã nhả', expired: 'Hết hạn', won: 'Đã chốt thuê' };
 
 // ---------------------------------------------------------------- brokers and distribution channels
@@ -93,7 +96,7 @@ export const DEFAULT_SETTINGS = { hideTenants: true, brandName: 'Ban quản lý 
 // One store per building (id is stable across reloads: sample ids or the uploaded file name).
 export function createStore(buildingId) {
   const key = `b.${buildingId}`;
-  const blank = () => ({ units: {}, leads: [], views: [], layouts: [], clients: [], holds: [], seeded: false, seededPartners: false });
+  const blank = () => ({ units: {}, leads: [], views: [], layouts: [], clients: [], holds: [], ops: {}, deals: [], seeded: false, seededPartners: false, seededDeals: false });
   let db = { ...blank(), ...(load(key, null) || {}) };
   const persist = () => save(key, db);
   const settings = () => ({ ...DEFAULT_SETTINGS, ...load('settings', {}) });
@@ -113,14 +116,113 @@ export function createStore(buildingId) {
     // ---- availability (landlord edits)
     unitPatch: (id) => db.units[id] || null,
     setUnit(id, patch) {
-      db.units[id] = { ...(db.units[id] || {}), ...patch, updated: Date.now() };
+      const cur = { ...(db.units[id] || {}) };
+      // a new status without a contract: the old contract no longer applies
+      if (patch.status && patch.status !== cur.status) {
+        cur.changed = Date.now();
+        if (!('lease' in patch)) delete cur.lease;
+      }
+      db.units[id] = { ...cur, ...patch, updated: Date.now() };
       persist();
     },
-    applyTo(units) {
+    applyTo(units, now = Date.now()) {
       for (const u of units.values()) {
         const p = db.units[u.id];
-        if (p) Object.assign(u, Object.fromEntries(Object.entries(p).filter(([k]) => k !== 'updated')));
+        if (p) {
+          const { updated, changed, ...patch } = p;
+          if (patch.status && patch.status !== u.status && !patch.lease) u.lease = null;
+          Object.assign(u, patch);
+          if (patch.status && changed && !patch.lease) u.vacantSince = u.status === 'leased' ? null : monthOf(changed);
+        }
+        settle(u, monthOf(now), p?.changed ? monthOf(p.changed) : null);
       }
+    },
+
+    // ---- floors changed by splitting / joining units: { floor: [operation] } (see space.js)
+    ops: (floor) => db.ops[floor] || [],
+    allOps: () => db.ops,
+    setOps(floor, ops, gone = []) {
+      if (ops.length) db.ops[floor] = ops;
+      else delete db.ops[floor];
+      gone.forEach((id) => delete db.units[id]);
+      persist();
+    },
+
+    // ---- deals: offer -> counter-offers -> agreed -> signed. One round per message, newest last.
+    assume: () => ({ ...ASSUME, ...(api.settings().assume || {}) }),
+    deals: ({ unit, partner, open } = {}) => db.deals.filter((d) => (!unit || d.unit === unit) && (!partner || d.partner === partner) && (!open || OPEN_DEALS.includes(d.status))).sort((a, b) => b.ts - a.ts),
+    deal: (id) => db.deals.find((d) => d.id === id) || null,
+    belowFloor: (terms, asking) => effective(terms) < (asking * api.assume().floor) / 100 - 1,
+    createDeal({ terms, asking, note = '', ...d }, now = Date.now()) {
+      if (db.deals.some((x) => x.unit === d.unit && x.status === 'agreed')) return { ok: false, reason: 'agreed' };
+      const low = api.belowFloor(terms, asking);
+      const deal = { kind: 'new', sim: false, ...d, asking, id: `D${now.toString(36)}${Math.floor(Math.random() * 1e4)}`, ts: now, status: low ? 'approval' : 'sent', ...(low ? { pending: 'offer' } : {}), rounds: [{ by: 'owner', ts: now, terms, note }] };
+      db.deals.push(deal);
+      if (deal.leadId) api.updateLead(deal.leadId, { status: 'nego' });
+      persist();
+      return { ok: true, deal };
+    },
+    // by: owner | tenant; action: accept | counter | stop. Only the side whose turn it is can answer.
+    // Returns { ok, deal, patch } where patch is what changes on the unit.
+    answerDeal(id, { by, action, terms, note = '' }, now = Date.now()) {
+      const d = api.deal(id);
+      if (!d || !OPEN_DEALS.includes(d.status)) return { ok: false };
+      let patch = null;
+      if (action === 'stop') {
+        patch = db.units[d.unit]?.heldBy === d.id ? { status: 'vacant', heldBy: null } : null;
+        Object.assign(d, { status: 'lost', reason: note || (by === 'tenant' ? 'Khách dừng' : 'Chủ tòa dừng'), closed: now, pending: undefined });
+      } else {
+        if (d.status !== (by === 'tenant' ? 'sent' : 'counter')) return { ok: false };
+        if (action === 'counter') {
+          d.rounds.push({ by, ts: now, terms, note });
+          const low = by === 'owner' && api.belowFloor(terms, d.asking);
+          d.status = by === 'tenant' ? 'counter' : low ? 'approval' : 'sent';
+          d.pending = low ? 'offer' : undefined;
+        } else if (action === 'accept') {
+          if (by === 'owner' && api.belowFloor(termsOf(d), d.asking)) Object.assign(d, { status: 'approval', pending: 'accept' });
+          else patch = agree(d, now);
+        } else return { ok: false };
+      }
+      d.updated = now;
+      if (patch) api.setUnit(d.unit, patch);
+      else persist();
+      return { ok: true, deal: d, patch };
+    },
+    // the owner of the building allows terms below the floor
+    approveDeal(id, yes, now = Date.now()) {
+      const d = api.deal(id);
+      if (!d || d.status !== 'approval') return { ok: false };
+      let patch = null;
+      d.approvals = [...(d.approvals || []), { ts: now, yes, round: d.rounds.length - 1 }];
+      if (!yes) {
+        // back to where the leasing team can answer with better terms
+        const theirs = d.rounds[d.rounds.length - 1].by === 'tenant' || d.rounds.length > 1;
+        if (d.pending === 'offer' && d.rounds.length > 1) d.rounds.pop();
+        if (theirs) d.status = 'counter';
+        else Object.assign(d, { status: 'lost', reason: 'Không được duyệt giá', closed: now });
+      } else if (d.pending === 'accept') patch = agree(d, now);
+      else d.status = 'sent';
+      d.pending = undefined;
+      if (patch) api.setUnit(d.unit, patch);
+      else persist();
+      return { ok: true, deal: d, patch };
+    },
+    // current: the running contract of the unit (kept until the renewal starts)
+    signDeal(id, { current = null, now = Date.now() } = {}) {
+      const d = api.deal(id);
+      if (!d || d.status !== 'agreed') return { ok: false };
+      const t = termsOf(d);
+      Object.assign(d, { status: 'signed', closed: now });
+      const patch = d.kind === 'renew' && current ? { status: 'leased', lease: { ...current, next: asLease(t) } } : { status: 'leased', tenant: d.client?.company || d.client?.name || '', ready: null, heldBy: null, lease: asLease(t) };
+      for (const x of db.deals) if (x !== d && x.unit === d.unit && OPEN_DEALS.includes(x.status)) Object.assign(x, { status: 'lost', reason: 'Ô đã cho khách khác thuê', closed: now });
+      for (const h of db.holds)
+        if (h.unit === d.unit && ['pending', 'approved'].includes(h.status)) {
+          const same = h.partner === d.partner;
+          Object.assign(h, { status: same ? 'won' : h.status === 'approved' ? 'released' : 'rejected', ...(same ? { wonAt: now } : {}) });
+        }
+      if (d.leadId) api.updateLead(d.leadId, { status: 'won' });
+      api.setUnit(d.unit, patch);
+      return { ok: true, deal: d, patch };
     },
 
     // ---- furniture layouts saved for a unit: { id, unit, name, code, seats, text, by, ts }
@@ -236,6 +338,10 @@ export function createStore(buildingId) {
         if (h.status === 'approved') r.held++;
         if (h.status === 'won') r.won++;
       });
+      db.deals.forEach((d) => {
+        const r = d.status === 'signed' && m.get(d.partner);
+        if (r && !db.holds.some((h) => h.unit === d.unit && h.partner === d.partner && h.status === 'won')) r.won++;
+      });
       return [...m.values()];
     },
 
@@ -346,7 +452,7 @@ export function createStore(buildingId) {
           company: `Doanh nghiệp DN-${10 + i} (mô phỏng)`,
           phone: `09xx xxx ${String(100 + Math.floor(r() * 899))}`,
           email: '',
-          people: [10, 20, 25, 30, 45, 60][Math.floor(r() * 6)],
+          people: [8, 10, 12, 15, 18, 20, 20, 25, 25, 30, 30, 45, 60][Math.floor(r() * 13)], // most enquiries are for small offices
           need: needs[Math.floor(r() * needs.length)],
           source: srcs[Math.floor(r() * srcs.length)],
           status: statuses[Math.floor(r() * statuses.length)],
@@ -387,7 +493,29 @@ export function createStore(buildingId) {
       persist();
       return true;
     },
+    // two deals under way, so the deal desk shows what each stage looks like
+    seedDeals(units, now = Date.now()) {
+      if (db.seededDeals) return false;
+      db.seededDeals = true;
+      const m = monthOf(now);
+      const H = db.holds.find((h) => h.sim && h.status === 'approved');
+      const u = H && units.get(H.unit);
+      if (u) {
+        const offer = { price: u.price, free: 1, months: 36, start: m + 2, esc: 3, deposit: 3 };
+        db.deals.push({ id: 'DS1', kind: 'new', sim: true, unit: u.id, asking: u.price, partner: H.partner, client: { company: H.client, name: '', phone: '09xx xxx 331' }, ts: now - 5 * DAY, updated: now - DAY, status: 'counter', rounds: [{ by: 'owner', ts: now - 5 * DAY, terms: offer, note: '' }, { by: 'tenant', ts: now - DAY, terms: { ...offer, price: Math.round((u.price * 0.9) / 5000) * 5000, free: 2, esc: 0 }, note: 'Ngân sách năm đầu có hạn, cần thêm thời gian lắp đặt nội thất' }] });
+      }
+      const l = db.leads.filter((x) => x.sim && ['nego', 'visit'].includes(x.status) && x.unit !== u?.id && units.get(x.unit)?.status === 'vacant').sort((a, b) => b.ts - a.ts)[0];
+      const v = l && units.get(l.unit);
+      if (v) {
+        l.status = 'nego';
+        db.deals.push({ id: 'DS2', kind: 'new', sim: true, unit: v.id, asking: v.price, partner: l.partner, leadId: l.id, client: { company: l.company, name: l.name, phone: l.phone }, ts: now - 2 * DAY, updated: now - 2 * DAY, status: 'sent', rounds: [{ by: 'owner', ts: now - 2 * DAY, terms: { price: v.price, free: 1, months: 36, start: m + 2, esc: 3, deposit: 3 }, note: '' }] });
+      }
+      persist();
+      return true;
+    },
     clearSim() {
+      db.deals = db.deals.filter((d) => !d.sim);
+      db.seededDeals = true;
       db.views = db.views.filter((v) => !v.sim);
       db.leads = db.leads.filter((l) => !l.sim);
       db.clients = db.clients.filter((c) => !c.sim);
@@ -399,6 +527,11 @@ export function createStore(buildingId) {
       persist();
     },
   };
+  // agreed: nobody else can be offered the space while the contract is drawn up
+  function agree(d, now) {
+    Object.assign(d, { status: 'agreed', agreedAt: now });
+    return d.kind === 'renew' || db.units[d.unit]?.status === 'hold' ? null : { status: 'hold', heldBy: d.id };
+  }
   return api;
 }
 

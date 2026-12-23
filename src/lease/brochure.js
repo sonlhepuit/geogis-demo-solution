@@ -6,7 +6,7 @@ import { labelPoint, compass8 } from './plan.js';
 
 const RAD = Math.PI / 180;
 const FONT = "'Be Vietnam Pro', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
-const font = (size, weight = 400) => `${weight} ${Math.round(size)}px ${FONT}`;
+export const font = (size, weight = 400) => `${weight} ${Math.round(size)}px ${FONT}`;
 
 const DEFAULT_COLORS = { vacant: '#2f9e6b', hold: '#e0a030', leased: '#8d97a8' };
 const DEFAULT_STATUS = {
@@ -256,7 +256,7 @@ export function pdfFromJpegs(pages, { pageWmm = 210, pageHmm = 297, title = '' }
 }
 
 // ---------------------------------------------------------------- canvas helpers
-function rrect(ctx, x, y, w, h, r) {
+export function rrect(ctx, x, y, w, h, r) {
   const k = Math.min(r, w / 2, h / 2);
   ctx.beginPath();
   ctx.moveTo(x + k, y);
@@ -267,7 +267,7 @@ function rrect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-function wrap(ctx, text, maxW) {
+export function wrap(ctx, text, maxW) {
   const words = String(text).split(/\s+/).filter(Boolean);
   const lines = [];
   let cur = '';
@@ -284,7 +284,7 @@ function wrap(ctx, text, maxW) {
 }
 
 // shrink the font until the text fits on one line; returns the size used
-function fitFont(ctx, text, maxW, size, weight, min = size * 0.55) {
+export function fitFont(ctx, text, maxW, size, weight, min = size * 0.55) {
   let s = size;
   ctx.font = font(s, weight);
   while (s > min && ctx.measureText(text).width > maxW) {
@@ -294,7 +294,7 @@ function fitFont(ctx, text, maxW, size, weight, min = size * 0.55) {
   return s;
 }
 
-function ellipsize(ctx, text, maxW) {
+export function ellipsize(ctx, text, maxW) {
   if (ctx.measureText(text).width <= maxW) return text;
   let t = String(text);
   while (t.length > 1 && ctx.measureText(`${t}…`).width > maxW) t = t.slice(0, -1);
@@ -686,14 +686,14 @@ function derive(data) {
 
 const money = (v, lang) => (typeof v === 'number' ? L[lang].money(v) : String(v ?? ''));
 
-async function fontsReady() {
+export async function fontsReady() {
   if (typeof document === 'undefined' || !document.fonts) return;
   const wait = Promise.all([400, 600, 700, 800].map((wt) => document.fonts.load(`${wt} 32px 'Be Vietnam Pro'`, 'Tiếng Việt ổ'))).catch(() => {});
   await Promise.race([wait, new Promise((r) => setTimeout(r, 3000))]);
   await Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 1000))]);
 }
 
-function canvas(w, h) {
+export function canvas(w, h) {
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
@@ -1002,7 +1002,7 @@ export async function renderBrochurePages(data) {
   return [await page1(d, data), await page2(d, data)];
 }
 
-const toBytes = (c, q = 0.9) =>
+export const toBytes = (c, q = 0.9) =>
   new Promise((resolve, reject) =>
     c.toBlob((b) => (b ? b.arrayBuffer().then((ab) => resolve(new Uint8Array(ab)), reject) : reject(new Error('toBlob failed'))), 'image/jpeg', q),
   );

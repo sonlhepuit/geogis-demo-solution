@@ -1,6 +1,7 @@
 import '../shared/styles.css';
 import '../lighting/lighting.css';
 import './lease.css';
+import './money.css';
 import { mountChrome, packagePanelHTML, wireTabs, toast, downloadBlob, esc, fmt, lockedButton } from '../shared/layout.js';
 import { sampleDxf, parseDxf, layerSummary, recognizePlan, analyzeUnit, compass8, KINDS, SITE, fitOut, fitForNeed, leaseCost, COST, sunMap, sunStats, DENSITY } from './plan.js';
 import { LeaseScene, STATUS } from './scene.js';
@@ -9,6 +10,10 @@ import { createSpace, decodeLayout, encodeLayout, itemsFromFit, layoutSvg, summa
 import { buildHash, parseHash, cleanRef, canShare } from './links.js';
 import { createPartnerUI } from './broker.js';
 import { loadContext } from './osm.js';
+import { EXPIRY, monthOf, seedLease, settle } from './finance.js';
+import { applyOps, encodeOps, decodeOps, undoable } from './space.js';
+import { createMoneyUI } from './money.js';
+import { createDealUI } from './deals.js';
 
 // ---------------------------------------------------------------- page mode
 // ?embed=1&lang=en&brand=Name&color=%23hex : white-label viewer for the landlord's own website
@@ -58,7 +63,7 @@ const STATUS_EN = { vacant: 'Vacant', hold: 'Under offer', leased: 'Leased' };
 const L = (vi, en) => (state.lang === 'en' ? en : vi);
 const cmp = (d) => L(d, COMPASS_EN[d] || d);
 const stLabel = (k) => L(STATUS[k].label, STATUS_EN[k]);
-const money = (v) => (state.lang === 'en' ? `${fmt(v / 1e6, 1)}M VND` : `${fmt(v / 1e6, 1)} triệu đ`);
+const fmtMoney = (v) => (state.lang === 'en' ? `${fmt(v / 1e6, 1)}M VND` : `${fmt(v / 1e6, 1)} triệu đ`);
 
 const state = {
   building: null,
@@ -94,6 +99,11 @@ const state = {
   custom: new Map(), // unit id -> { id?, name, items } furniture layout in use instead of the automatic one
   shortlist: [], // broker's proposal being prepared: [{ unit }]
   proposal: null, // proposal received through a link: [{ unit, layout }]
+  linkOps: null, // floors split / joined as described by the link: { floor: [operation] }
+  offer: null, // offer the tenant came to see: { id, unit, code }
+  spaces: null, // units that could be made for the need being searched
+  paint: false, // 3D and stacking plan coloured by contract expiry
+  paintPinned: true, // …also outside the cash-flow tab, until the user picks the status view
 };
 let furnish = null; // open furniture editor
 
@@ -156,13 +166,25 @@ function planFromDxf(text, mapping, opts) {
 }
 
 function makeBuilding({ name, plans, floors, sample, keep }) {
+  // `base` is the plan type from the drawing; `key` changes when units of this floor are split or joined
+  floors = floors.map((f) => ({ ...f, key: f.base ?? f.key, base: f.base ?? f.key, opsKey: '[]', done: [] }));
+  const b = { name, plans, floors, units: new Map(), sample, keep: keep && new Map(keep), gone: new Map() };
+  for (const f of floors) if (!f.podium) for (const u of baseUnits(b, f)) b.units.set(u.id, u);
+  return b;
+}
+
+const unitId = (n, name) => (/^\d[\w-]*$/.test(name) ? `${pad(n)}.${name}` : `T${n} ${name}`);
+const idSeed = (s) => [...s].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0, 5);
+
+// the units of one floor as drawn, with simulated status, price and contract
+function baseUnits(b, f) {
+  const { sample, keep } = b;
   const units = new Map();
-  for (const f of floors) {
-    if (f.podium) continue;
-    const plan = plans[f.key];
+  {
+    const plan = b.plans[f.base];
     const r = rng(f.n * 977 + (sample ? 3 : 11));
     for (const a of plan.areas) {
-      const id = /^\d+$/.test(a.name) ? `${pad(f.n)}.${a.name}` : `T${f.n} ${a.name}`;
+      const id = unitId(f.n, a.name);
       const x = r();
       const status = x < 0.36 ? 'vacant' : x < 0.5 ? 'hold' : 'leased';
       const price = Math.round((420 + f.n * 5 + r() * 40) / 5) * 5 * 1000;
@@ -182,9 +204,129 @@ function makeBuilding({ name, plans, floors, sample, keep }) {
         tenant: prev?.tenant ?? (status === 'leased' ? `Đơn vị thuê ${pad(f.n)}-${a.name} (mô phỏng)` : ''),
         tour: prev?.tour ?? '',
       });
+      const u = units.get(id);
+      if (prev) Object.assign(u, { lease: prev.lease, vacantSince: prev.vacantSince });
+      else {
+        const q = rng(idSeed(id));
+        if (status === 'leased') u.lease = seedLease(price, q, monthOf());
+        else u.vacantSince = monthOf() - 1 - Math.floor(q() * 9);
+      }
     }
   }
-  return { name, plans, floors, units, sample };
+  return [...units.values()];
+}
+
+// ---------------------------------------------------------------- floors whose units were split or joined
+const opsFor = (n) => state.linkOps?.[n] ?? state.store.ops(n);
+// Bring every floor in line with the stored operations. Returns the floors that changed.
+function syncFloors(b = state.building, draw = true) {
+  const changed = [];
+  for (const f of b.floors) {
+    if (f.podium) continue;
+    const ops = opsFor(f.n);
+    const key = JSON.stringify(ops);
+    if (f.opsKey === key) continue;
+    const old = f.key !== f.base ? f.key : null;
+    const r = ops.length ? applyOps(b.plans[f.base], ops) : null;
+    if (r?.failed.length) toast(L(`Tầng ${f.n}: có thay đổi chia/gộp ô không còn khớp với bản vẽ nên bị bỏ qua.`, `Floor ${f.n}: a unit change no longer fits the drawing and was skipped.`), 'warn', 6000);
+    if (old) delete b.plans[old];
+    f.opsKey = key;
+    f.done = r?.done || [];
+    f.key = f.done.length ? `${f.base}@${f.n}` : f.base;
+    if (f.done.length) b.plans[f.key] = r.plan;
+    changed.push(f.n);
+
+    const base = baseUnits(b, f);
+    const byName = new Map(base.map((u) => [u.label, u]));
+    const now = base.map((u) => ({ ...u, ...(state.store.unitPatch(u.id) || {}) }));
+    const fresh = f.done.length
+      ? r.plan.areas.map((a) => {
+          const same = byName.get(a.name);
+          if (same) return { ...same, key: f.key, poly: a.poly, area: a.area };
+          const from = now.filter((u) => (a.from || []).includes(u.label));
+          const sum = from.reduce((s, u) => s + u.area, 0) || 1;
+          const id = unitId(f.n, a.name);
+          return { id, floor: f.n, key: f.key, name: id, label: a.name, poly: a.poly, area: a.area, status: 'vacant', price: Math.round(from.reduce((s, u) => s + u.price * u.area, 0) / sum / 5000) * 5000, ready: from.map((u) => u.ready).filter(Boolean).pop() || null, tenant: '', tour: '', vacantSince: Math.min(...from.map((u) => u.vacantSince ?? monthOf())), parents: from.map((u) => u.id) };
+        })
+      : base;
+    // keep the order of floors in the list of units
+    const all = b.floors.flatMap((g) => (g === f ? fresh : [...b.units.values()].filter((u) => u.floor === g.n)));
+    b.units.clear();
+    all.forEach((u) => b.units.set(u.id, u));
+    for (const [k, v] of b.gone) if (v.floor === f.n) b.gone.delete(k);
+    for (const op of f.done) for (const n of op.op === 'split' ? [op.unit] : op.units) b.gone.set(unitId(f.n, n), { floor: f.n, op: op.op, to: op.names.map((x) => unitId(f.n, x)) });
+    if (draw) scene.setFloorPlan(f.n, f.key, f.done.length ? r.plan : null, old);
+  }
+  if (changed.length) {
+    state.store.applyTo(b.units);
+    clearCaches();
+  }
+  return changed;
+}
+// where a unit that no longer exists went: ["19.01"] -> ["19.01A", "19.01B"]
+const successors = (id) => {
+  const g = state.building.gone.get(id);
+  return g ? g.to.flatMap((x) => (state.units.has(x) ? [x] : successors(x))) : [];
+};
+const busyReason = (u) => {
+  if (u.status !== 'vacant') return `Ô ${u.id} không còn trống.`;
+  if (state.store.deals({ unit: u.id, open: true }).length) return `Ô ${u.id} đang có thương vụ, hãy kết thúc trước.`;
+  if (state.store.holds({ unit: u.id }).some((h) => ['pending', 'approved'].includes(h.status))) return `Ô ${u.id} đang có yêu cầu giữ chỗ, hãy xử lý trước.`;
+  return null;
+};
+function redrawFloors(changed, select) {
+  dropPreview();
+  applyPaint();
+  if (state.floor != null && changed.includes(state.floor)) {
+    const n = state.floor;
+    state.unit = null;
+    goFloor(n, { fly: false });
+  }
+  if (select && state.units.has(select)) {
+    selectUnit(select, { fly: true });
+    reveal($('p-unit').firstElementChild);
+  }
+  else renderAll();
+}
+function changeFloor(u, op, more = []) {
+  const why = [u, ...more].map(busyReason).find(Boolean);
+  if (why) return toast(why, 'warn', 5000);
+  state.linkOps = null;
+  furnish?.close();
+  const f = floorOf(u.floor);
+  state.store.setOps(f.n, [...state.store.ops(f.n), op]);
+  const changed = syncFloors();
+  const names = f.done.at(-1)?.names || [];
+  money.forget();
+  redrawFloors(changed, names[0] && unitId(f.n, names[0]));
+  toast(op.op === 'split' ? `Đã chia ô ${u.id} thành ${names.map((x) => unitId(f.n, x)).join(' và ')}. Stacking plan, link và brochure dùng ngay ô mới.` : `Đã gộp thành ô ${unitId(f.n, names[0])}.`, 'ok', 6000);
+}
+function undoFloor(u) {
+  const f = floorOf(u.floor);
+  const r = undoable(f.done, u.label);
+  if (!r) return;
+  if (r.blockedBy) return toast(`Cần trả lại ô ${r.blockedBy.map((x) => unitId(f.n, x)).join(', ')} trước.`, 'warn', 5000);
+  const made = f.done[r.i].names.map((x) => state.units.get(unitId(f.n, x)));
+  const why = made.map(busyReason).find(Boolean);
+  if (why) return toast(why, 'warn', 5000);
+  const back = f.done[r.i];
+  furnish?.close();
+  state.linkOps = null;
+  state.store.setOps(f.n, f.done.filter((_, i) => i !== r.i).map(({ names, ...op }) => op), made.map((x) => x.id));
+  const changed = syncFloors();
+  money.forget();
+  redrawFloors(changed, unitId(f.n, back.op === 'split' ? back.unit : back.units[0]));
+  toast('Đã trả lại như cũ.', 'ok');
+}
+
+// colours by contract expiry instead of status (landlord only); search results need the status view
+const paintOn = () => state.role === 'owner' && !EMBED && (activeTab === 'money' || (state.paintPinned && !state.needResults));
+function applyPaint() {
+  const on = paintOn();
+  state.paint = on;
+  scene.setPaint(on ? money.color : null, on ? [...state.units.values()] : []);
+  if (state.floor != null && !furnish && scene.current) scene.setTiles(scene.current, floorUnits(state.floor), state.unit);
+  renderLegend();
 }
 
 function sampleBuilding() {
@@ -222,9 +364,13 @@ function setBuilding(b, id) {
   state.store = createStore(id);
   state.store.seed(b.units);
   state.store.sweep();
-  state.store.applyTo(b.units);
   state.building = b;
   state.units = b.units;
+  syncFloors(b, false);
+  state.store.applyTo(b.units);
+  state.store.seedDeals(b.units);
+  state.spaces = null;
+  money.forget();
   state.floor = null;
   state.unit = null;
   state.needResults = null;
@@ -232,6 +378,7 @@ function setBuilding(b, id) {
   scene.setBuilding(b);
   scene.setContext(state.ctx.get(id) || null);
   scene.showBuilding();
+  applyPaint();
   state.planKey = Object.keys(b.plans)[0];
   const office = b.floors.filter((f) => !f.podium);
   $('floor-sel').innerHTML = `<option value="">${L('Toàn tòa', 'Whole building')}</option>${office
@@ -304,6 +451,7 @@ function updateSiteLine() {
 // ---------------------------------------------------------------- navigation
 function goBuilding() {
   furnish?.close();
+  dropPreview();
   state.floor = null;
   state.overlay = false;
   scene.showBuilding();
@@ -315,6 +463,7 @@ function goBuilding() {
 
 function goFloor(n, { fly = true } = {}) {
   furnish?.close();
+  dropPreview();
   state.floor = n;
   state.overlay = false;
   const units = floorUnits(n);
@@ -322,7 +471,7 @@ function goFloor(n, { fly = true } = {}) {
   if (state.unit && state.units.get(state.unit)?.floor !== n) state.unit = null;
   scene.setTiles(scene.current, units, state.unit);
   $('floor-sel').value = String(n);
-  state.planKey = scene.current.key;
+  state.planKey = scene.current.base;
   refreshExtras();
   renderAll();
   applySun();
@@ -333,8 +482,28 @@ function refreshExtras() {
   if (state.floor == null || !scene.current) return;
   scene.setSunMap(state.sunMapOn ? getSunMap(state.floor) : null);
   const u = state.unit && state.units.get(state.unit);
-  if (!furnish) scene.setDesks(u && u.floor === state.floor && state.showDesks ? getFit(u) : null);
+  if (!furnish && !preview) scene.setDesks(u && u.floor === state.floor && state.showDesks ? getFit(u) : null);
   $('sun-legend').hidden = !state.sunMapOn;
+}
+
+// a split or join being considered is drawn over the unit, with desks for the result
+let preview = null;
+const dropPreview = () => {
+  preview = null;
+  scene.clearPreview();
+};
+function showPreview(p) {
+  if (!p && !preview) return;
+  const u = state.units.get(state.unit);
+  if (furnish || !u || state.floor !== u.floor) p = null;
+  preview = p;
+  if (p) {
+    scene.setPreview(p);
+    scene.setDesks(state.showDesks ? p.fit : null);
+  } else {
+    scene.clearPreview();
+    refreshExtras();
+  }
 }
 
 // time spent on a unit (for the landlord's dashboard)
@@ -362,8 +531,14 @@ window.addEventListener('pagehide', flushView);
 
 function selectUnit(id, { tab = true, fly = false } = {}) {
   const u = state.units.get(id);
-  if (!u) return;
+  if (!u) {
+    const next = successors(id);
+    if (!next.length) return;
+    toast(L(`Ô ${id} đã được chia hoặc gộp thành ${next.join(', ')}.`, `Unit ${id} is now ${next.join(', ')}.`), 'info', 5000);
+    return selectUnit(next[0], { tab, fly });
+  }
   if (state.unit !== id) {
+    money.closePreview();
     furnish?.close();
     flushView();
     startView(id);
@@ -382,7 +557,8 @@ function selectUnit(id, { tab = true, fly = false } = {}) {
 // keep the address bar pointing at what is open (and at the broker who sent the visitor)
 function setHash() {
   const u = state.units.get(state.unit);
-  const h = buildHash({ building: state.bid, unit: u?.id, ref: state.role === 'tenant' ? state.ref : null, ...(u ? linkFields(u, state.custom.get(u.id)) : {}) });
+  const offer = state.role === 'tenant' && state.offer?.unit === u?.id ? { deal: state.offer.id, offer: state.offer.code } : {};
+  const h = buildHash({ building: state.bid, unit: u?.id, ref: state.role === 'tenant' ? state.ref : null, floors: floorsParam([u]), ...offer, ...(u ? linkFields(u, state.custom.get(u.id)) : {}) });
   history.replaceState(null, '', h || location.pathname + location.search);
 }
 
@@ -395,8 +571,15 @@ const fitFor = (u, code) => {
 };
 // links made by a broker carry the broker's code; a tenant passing a link on keeps the code it came with
 const myRef = () => (state.role === 'broker' ? state.me : state.role === 'tenant' ? state.ref : null);
-function linkFor({ unit, layout, name, set, ref = myRef(), src = 'link' } = {}) {
-  return `${location.origin}${location.pathname}${EMBED ? location.search : ''}${buildHash({ building: state.bid, unit, layout, name, set, ref, src })}`;
+// split or joined units exist only on this floor of this browser: the link says how to make them again
+function floorsParam(units) {
+  const by = {};
+  for (const u of units) if (u && opsFor(u.floor).length) by[u.floor] = opsFor(u.floor);
+  return encodeOps(by) || null;
+}
+function linkFor({ unit, layout, name, set, deal, offer, ref = myRef(), src = 'link' } = {}) {
+  const floors = floorsParam([unit, ...(set || []).map((x) => x.unit)].map((id) => state.units.get(id)));
+  return `${location.origin}${location.pathname}${EMBED ? location.search : ''}${buildHash({ building: state.bid, unit, layout, name, set, floors, deal, offer, ref, src })}`;
 }
 async function copyText(text, msg) {
   try {
@@ -413,6 +596,7 @@ const copyUnitLink = (u, lay) => {
 
 function openUnit(id, code = null, name = null) {
   const u = state.units.get(id);
+  if (!u && successors(id).length) return selectUnit(id, { fly: true });
   if (!u) return toast(L('Không tìm thấy ô này trong tòa nhà.', 'This unit does not exist in the building.'), 'warn');
   const items = code && decodeLayout(code, u);
   if (items?.length) state.custom.set(id, { name: name || L('Phương án được gửi', 'Shared layout'), items });
@@ -425,6 +609,8 @@ async function openFurniture() {
   const { openFurnish } = await import('./furnish.js');
   if (furnish || state.unit !== u.id) return;
   if (state.floor !== u.floor) goFloor(u.floor);
+  money.closePreview();
+  showPreview(null);
   state.showDesks = true;
   if (state.sunMapOn) {
     state.sunMapOn = false;
@@ -506,7 +692,7 @@ function openCompare(u) {
           <tr><td>${L('Phòng họp', 'Meeting rooms')}</td><td>${meets}${f.meetSeats ? ` (${f.meetSeats} ${L('chỗ', 'seats')})` : ''}</td></tr>
           <tr><td>Pantry</td><td>${f.rooms.some((x) => x.kind === 'pantry') ? L('Có', 'Yes') : L('Không', 'No')}</td></tr>
           <tr><td>${L('Nắng tại bàn', 'Sun at desks')}</td><td>${sun ? `${fmt(sun.avg, 1)} h${sun.hot ? ` · ${fmt(sun.hot * 100)}% > 2 h` : ''}` : '–'}</td></tr>
-          <tr><td>${L('Chi phí / người', 'Cost / person')}</td><td>${c ? money(c.perPerson) : '–'}</td></tr></table>
+          <tr><td>${L('Chi phí / người', 'Cost / person')}</td><td>${c ? fmtMoney(c.perPerson) : '–'}</td></tr></table>
           <div class="row gap-s wrap">${active ? `<span class="small muted">${L('Đang xem', 'In use')}</span>` : `<button class="btn btn-ghost btn-sm" data-use="${i}">${L('Dùng', 'Use')}</button>`}${r.l ? `<button class="btn btn-ghost btn-sm" data-link="${i}">🔗 Link</button>` : ''}</div></div>`;
       })
       .join('')}</div></div>`;
@@ -529,9 +715,18 @@ const floorUnits = (n) => [...state.units.values()].filter((u) => u.floor === n)
 
 scene.onPickFloor = (n) => goFloor(n);
 scene.onPickUnit = (id) => selectUnit(id);
-scene.onHover = (n, e) => {
+scene.onHover = (n, e, id) => {
   const tip = $('tip');
   if (n == null) return (tip.hidden = true);
+  const r0 = $('viewer').getBoundingClientRect();
+  const v = id && state.units.get(id);
+  if (v) {
+    tip.hidden = false;
+    tip.innerHTML = money.tip(v);
+    tip.style.left = `${e.clientX - r0.left + 14}px`;
+    tip.style.top = `${e.clientY - r0.top + 14}px`;
+    return;
+  }
   const us = floorUnits(n);
   const vac = us.filter((u) => u.status === 'vacant');
   tip.hidden = false;
@@ -567,19 +762,27 @@ function showTab(id) {
   if (!tabAllowed(id)) id = 'overview';
   activeTab = id;
   showTabRaw(id);
+  tabShown(id);
+}
+function tabShown(id) {
   if (id === 'admin') renderAdmin();
   if (id === 'broker') renderBroker();
+  if (id === 'money') money.renderMoney($('p-money'));
+  if (id === 'deals') deals.renderDeals($('p-deals'));
+  if (paintOn() !== state.paint) {
+    applyPaint();
+    renderOverview();
+  }
 }
 document.querySelector('.tabs').addEventListener('click', (e) => {
   const t = e.target.closest('[data-tab]')?.dataset.tab;
   if (!t) return;
   activeTab = t;
-  if (t === 'admin') renderAdmin();
-  if (t === 'broker') renderBroker();
+  tabShown(t);
 });
 
 // ---------------------------------------------------------------- roles (simulated: the real product has logins)
-const ROLE_TABS = { owner: ['overview', 'unit', 'pipe', 'admin', 'pkg'], broker: ['overview', 'unit', 'broker', 'pkg'], tenant: ['overview', 'unit', 'pkg'] };
+const ROLE_TABS = { owner: ['overview', 'unit', 'money', 'deals', 'admin', 'pipe', 'pkg'], broker: ['overview', 'unit', 'broker', 'pkg'], tenant: ['overview', 'unit', 'pkg'] };
 const tabAllowed = (id) => ROLE_TABS[state.role].includes(id);
 function applyRole() {
   document.body.dataset.role = state.role;
@@ -593,10 +796,20 @@ function setRole(role) {
   state.role = role;
   session.set('role', role);
   applyRole();
+  if (role !== 'tenant') leaveLink();
+  if (state.unit && role !== 'owner') money.closePreview();
+  applyPaint();
   if (role === 'tenant' && state.unit) startView(state.unit);
   setHash();
   renderAll();
-  showTab(role === 'broker' ? 'broker' : role === 'owner' ? 'admin' : state.unit ? 'unit' : 'overview');
+  showTab(role === 'broker' ? 'broker' : role === 'owner' ? (state.offer ? 'deals' : 'money') : state.unit ? 'unit' : 'overview');
+}
+// back from a link to one's own building: the floors as they are stored here
+function leaveLink() {
+  if (!state.linkOps) return;
+  state.linkOps = null;
+  const changed = syncFloors();
+  if (changed.length) redrawFloors(changed);
 }
 $('role').addEventListener('click', (e) => {
   const r = e.target.closest('[data-role]')?.dataset.role;
@@ -605,7 +818,7 @@ $('role').addEventListener('click', (e) => {
 const ui = createPartnerUI({
   state,
   L: (vi, en) => L(vi, en),
-  money: (v) => money(v),
+  money: (v) => fmtMoney(v),
   linkFor,
   layoutFields,
   fitFor,
@@ -621,12 +834,63 @@ const ui = createPartnerUI({
   unitChanged(id, patch) {
     const u = state.units.get(id);
     if (!u) return;
-    Object.assign(u, patch);
+    state.store.applyTo(state.units);
+    applyPaint();
     clearCaches();
     if (state.floor === u.floor && !furnish) scene.setTiles(scene.current, floorUnits(u.floor), state.unit);
   },
   refresh: () => renderAll(),
+  brokerDeals: () => deals.brokerList(),
 });
+const money = createMoneyUI({
+  state,
+  L: (vi, en) => L(vi, en),
+  selectUnit,
+  showTab: (t) => showTab(t),
+  refresh: () => renderAll(),
+  refreshUnit: () => renderUnit(),
+  floorOf,
+  changeFloor,
+  undoFloor,
+  unitsChanged,
+  reveal,
+  showPreview,
+  openQuote: (o) => deals.openQuote(o),
+  openDeal: (id) => deals.openDeal(id),
+  leadForm: (u, s) => {
+    selectUnit(u.id, { fly: true });
+    openLeadForm(u, L(`Cần khoảng ${fmt(s.area)} m² cho ${state.need.people} người, đề nghị ${s.kind === 'split' ? 'chia ô' : `gộp với ô ${s.other}`}`, `Need about ${fmt(s.area)} m² for ${state.need.people} people; please ${s.kind === 'split' ? 'split this unit' : `join with ${s.other}`}`));
+  },
+});
+const deals = createDealUI({
+  state,
+  L: (vi, en) => L(vi, en),
+  money: (v) => fmtMoney(v),
+  linkFor,
+  copy: (link, msg) => (canShare(state.bid) ? copyText(link, msg) : toast('Tòa này dựng từ bản vẽ tải lên nên chưa gửi link được.', 'warn')),
+  unitsChanged,
+  reveal,
+  refresh: () => renderAll(),
+  showTab: (t) => showTab(t),
+  selectUnit,
+  setRole: (r) => setRole(r),
+});
+// scroll inside the side panel only; scrollIntoView would also move the page behind it
+function reveal(el) {
+  if (!el) return;
+  let box = el.parentElement;
+  while (box && !(box.scrollHeight > box.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
+  const head = document.querySelector('.tabs').getBoundingClientRect();
+  const top = box?.contains(document.querySelector('.tabs')) ? head.height : 0;
+  if (box) box.scrollBy({ top: el.getBoundingClientRect().top - Math.max(0, box.getBoundingClientRect().top) - top - 10, behavior: 'smooth' });
+}
+// contracts, prices or statuses changed in the store: redraw everything that depends on them
+function unitsChanged() {
+  state.store.applyTo(state.units);
+  clearCaches();
+  applyPaint();
+  renderAll();
+}
 function renderBroker() {
   if (state.store) ui.renderBroker($('p-broker'));
 }
@@ -636,8 +900,17 @@ window.addEventListener('storage', (e) => {
   if (!state.store || (e.key && !e.key.startsWith('leasetwin.'))) return;
   if (e.key === null || e.key === state.store.key) {
     const before = [state.store.leads().length, state.store.holds({ status: 'pending' }).length];
+    const seen = Object.fromEntries(state.store.deals().map((d) => [d.id, d.rounds.length + d.status]));
     state.store.reload();
+    const changed = syncFloors();
     state.store.applyTo(state.units);
+    for (const d of state.store.deals({ open: true })) {
+      if (seen[d.id] === d.rounds.length + d.status) continue;
+      if (state.role === 'owner' && ['counter', 'agreed'].includes(d.status)) toast(d.status === 'counter' ? `Khách ô ${d.unit} vừa trả giá.` : `Khách ô ${d.unit} đã đồng ý.`, 'info', 5000);
+      if (state.role === 'tenant' && state.offer?.id === d.id) toast(L('Chủ tòa vừa cập nhật báo giá của bạn.', 'The landlord has updated your offer.'), 'info', 5000);
+    }
+    if (changed.length) redrawFloors(changed);
+    applyPaint();
     if (state.role === 'owner') {
       if (state.store.leads().length > before[0]) toast(`Có khách mới: ô ${state.store.leads()[0].unit}.`, 'info', 5000);
       if (state.store.holds({ status: 'pending' }).length > before[1]) toast(`Có yêu cầu giữ chỗ mới: ô ${state.store.holds({ status: 'pending' })[0].unit}.`, 'info', 5000);
@@ -656,6 +929,8 @@ function renderAll() {
   renderPipeline();
   if (activeTab === 'admin') renderAdmin();
   if (activeTab === 'broker') renderBroker();
+  if (activeTab === 'money') money.renderMoney($('p-money'));
+  if (activeTab === 'deals') deals.renderDeals($('p-deals'));
 }
 
 function renderToolbar() {
@@ -692,7 +967,7 @@ function renderOverview() {
       const cells = us
         .map(
           (u) =>
-            `<button class="stk-cell st-${u.status}${match(u) ? '' : ' dim'}${u.id === state.unit ? ' sel' : ''}${needIds.has(u.id) ? ' need' : ''}" style="flex-grow:${Math.round(u.area)}" data-unit="${esc(u.id)}" title="${esc(u.id)} · ${fmt(u.area)} m² · ${stLabel(u.status)}">${esc(u.label)}</button>`,
+            `<button class="stk-cell st-${u.status}${match(u) ? '' : ' dim'}${u.id === state.unit ? ' sel' : ''}${needIds.has(u.id) ? ' need' : ''}" style="flex-grow:${Math.round(u.area)}${state.paint ? `;background:${money.color(u)}` : ''}" data-unit="${esc(u.id)}" title="${esc(u.id)} · ${fmt(u.area)} m² · ${stLabel(u.status)}">${esc(u.label)}</button>`,
         )
         .join('');
       return `<div class="stk-row${f.n === state.floor ? ' cur' : ''}"><button class="stk-fl" data-floor="${f.n}">${f.n}</button><div class="stk-cells">${cells}</div></div>`;
@@ -701,7 +976,7 @@ function renderOverview() {
   const podium = state.building.floors.find((f) => f.podium);
   const N = state.need;
   $('p-overview').innerHTML = `
-    ${ui.contactCard()}${ui.proposalCard()}
+    ${state.role === 'owner' && !EMBED ? money.hero() : ''}${ui.contactCard()}${ui.proposalCard()}
     <div class="block kpis">
       <div class="kpi"><b>${fmt(s.total)} m²</b><span>${L('Diện tích cho thuê (ước tính)', 'Leasable area (estimate)')}</span></div>
       <div class="kpi"><b style="color:var(--ok)">${fmt(s.vacA)} m²</b><span>${L('Còn trống', 'Vacant')} · ${s.vac.length} ${L('ô', 'units')}</span></div>
@@ -779,6 +1054,10 @@ function runNeedSearch() {
     }
     res.sort((a, b) => b.score - a.score);
     state.needResults = res;
+    // nothing fits well: could a unit of the right size be made?
+    const tight = res.some((r) => r.fits && r.budgetOk && r.facingOk && r.fit.seats <= N.people * 1.4);
+    state.spaces = tight ? null : money.findSpace(N);
+    if (paintOn() !== state.paint) applyPaint();
     renderOverview();
     const ok = res.filter((r) => r.fits && r.budgetOk && r.facingOk);
     highlightFloors(new Set(ok.slice(0, 6).map((r) => r.u.floor)));
@@ -795,9 +1074,9 @@ function renderNeedResults() {
     <ul class="list need-list">${top
       .map((r) => {
         const flags = [!r.fits && L(`thiếu ${Math.max(0, N.people - r.fit.seats)} chỗ`, `${Math.max(0, N.people - r.fit.seats)} seats short`), r.fit.missing && L('không đủ chỗ đặt phòng', 'rooms do not fit'), !r.budgetOk && L('vượt ngân sách', 'over budget'), !r.facingOk && L('khác hướng', 'other outlook')].filter(Boolean);
-        return `<li class="clickable" data-need-unit="${esc(r.u.id)}"><span class="dot" style="background:${r.fits && r.budgetOk && r.facingOk ? STATUS.vacant.color : '#c9ced6'}"></span><span style="flex:1"><b>${esc(r.u.id)}</b> · ${fmt(r.u.area)} m² · <b>${r.fit.seats}</b> ${L('chỗ', 'seats')}${r.fit.rooms.length ? ` + ${r.fit.rooms.length} ${L('phòng', 'rooms')}` : ''}<br><span class="small muted">≈ ${money(r.cost.total)}/${L('tháng', 'month')} · ${esc(r.dirs.map(cmp).join(', ') || '—')}${r.u.status === 'hold' ? ` · ${stLabel('hold')}` : ''}${flags.length ? ` · <span class="warn-t">${flags.join(', ')}</span>` : ''}</span></span></li>`;
+        return `<li class="clickable" data-need-unit="${esc(r.u.id)}"><span class="dot" style="background:${r.fits && r.budgetOk && r.facingOk ? STATUS.vacant.color : '#c9ced6'}"></span><span style="flex:1"><b>${esc(r.u.id)}</b> · ${fmt(r.u.area)} m² · <b>${r.fit.seats}</b> ${L('chỗ', 'seats')}${r.fit.rooms.length ? ` + ${r.fit.rooms.length} ${L('phòng', 'rooms')}` : ''}<br><span class="small muted">≈ ${fmtMoney(r.cost.total)}/${L('tháng', 'month')} · ${esc(r.dirs.map(cmp).join(', ') || '—')}${r.u.status === 'hold' ? ` · ${stLabel('hold')}` : ''}${flags.length ? ` · <span class="warn-t">${flags.join(', ')}</span>` : ''}</span></span></li>`;
       })
-      .join('')}</ul>`;
+      .join('')}</ul>${money.spaceHTML(state.spaces)}`;
 }
 
 function highlightFloors(set) {
@@ -851,7 +1130,8 @@ function renderUnit() {
   const lay = state.custom.get(u.id);
   const saved = state.store.layouts(u.id);
   host.innerHTML = `
-    <div class="block row between"><div><h3 style="margin:0">${L('Ô', 'Unit')} ${esc(u.id)}</h3><span class="small muted">${L('Tầng', 'Floor')} ${u.floor} · ${L('mặt bằng kiểu', 'plan type')} ${esc(u.key)}</span></div><span class="pill st-pill st-${u.status}">${stLabel(u.status)}</span></div>
+    <div class="block row between"><div><h3 style="margin:0">${L('Ô', 'Unit')} ${esc(u.id)}</h3><span class="small muted">${L('Tầng', 'Floor')} ${u.floor} · ${L('mặt bằng kiểu', 'plan type')} ${esc(u.key.split('@')[0])}${u.parents ? L(', đã chia/gộp', ', reshaped') : ''}</span></div><span class="pill st-pill st-${u.status}">${stLabel(u.status)}</span></div>
+    ${deals.offerCard(u)}${money.unitCard(u)}
     <table class="kv block">
       <tr><td>${L('Diện tích', 'Area')}</td><td><b>${fmt(u.area, 1)} m²</b> <span class="small muted">${L('(tính theo tim tường, ước tính)', '(wall centre lines, estimate)')}</span></td></tr>
       <tr><td>${L('Giá thuê', 'Rent')}</td><td>${fmt(u.price)} ${L('đ/m²/tháng', 'VND/m²/month')}<br><span class="small muted">${L('chưa gồm phí dịch vụ, VAT · mô phỏng', 'excl. service charge and VAT · simulated')}</span></td></tr>
@@ -887,10 +1167,10 @@ function renderUnit() {
     </div>
     <div class="block card-s">
       <div class="row between"><b>💰 ${L('Chi phí ước tính / tháng', 'Estimated monthly cost')}</b><span class="small muted">${people} ${L('người', 'people')}</span></div>
-      <table class="kv cost-t">${rows.map(([k, v]) => `<tr><td>${k}</td><td class="num">${money(v)}</td></tr>`).join('')}
-        <tr class="tot"><td>${L('Tổng / tháng', 'Total / month')}</td><td class="num"><b>${money(c.total)}</b></td></tr>
-        <tr><td>${L('Bình quân / người', 'Per person')}</td><td class="num">${money(c.perPerson)}</td></tr>
-        <tr><td>${L(`Đặt cọc (${COST.deposit} tháng thuê + phí)`, `Deposit (${COST.deposit} months rent + service)`)}</td><td class="num">${money(c.deposit)}</td></tr>
+      <table class="kv cost-t">${rows.map(([k, v]) => `<tr><td>${k}</td><td class="num">${fmtMoney(v)}</td></tr>`).join('')}
+        <tr class="tot"><td>${L('Tổng / tháng', 'Total / month')}</td><td class="num"><b>${fmtMoney(c.total)}</b></td></tr>
+        <tr><td>${L('Bình quân / người', 'Per person')}</td><td class="num">${fmtMoney(c.perPerson)}</td></tr>
+        <tr><td>${L(`Đặt cọc (${COST.deposit} tháng thuê + phí)`, `Deposit (${COST.deposit} months rent + service)`)}</td><td class="num">${fmtMoney(c.deposit)}</td></tr>
       </table>
       <p class="small muted" style="margin:4px 0 0">${L('Biểu phí mô phỏng; bản thật lấy theo chính sách của tòa nhà.', 'Simulated tariff; the real one comes from the building policy.')}</p>
     </div>
@@ -959,10 +1239,11 @@ function renderUnit() {
   $('btn-lead').onclick = () => openLeadForm(u);
   $('btn-pdf').onclick = () => makeBrochure(u, 'pdf');
   $('btn-share').onclick = () => makeBrochure(u, 'image');
+  money.wireUnit(host, u);
 }
 
 // ---------------------------------------------------------------- tenant lead form (stored by the simulated back end)
-function openLeadForm(u) {
+function openLeadForm(u, need = '') {
   const dlg = document.createElement('dialog');
   dlg.className = 'contact-dialog lead-dialog';
   const people = state.needOn ? state.need.people : '';
@@ -982,7 +1263,7 @@ function openLeadForm(u) {
         <label>${L('Số người', 'Headcount')}<input name="people" type="number" min="1" value="${people}"></label>
         <label>${L('Ngày muốn xem', 'Preferred date')}<input name="date" type="date" min="${todayIso()}"></label>
       </div>
-      <label>${L('Nhu cầu khác', 'Notes')}<textarea name="need" rows="3" placeholder="${L('Phòng họp, thời gian dọn vào, ngân sách…', 'Meeting rooms, move-in date, budget…')}"></textarea></label>
+      <label>${L('Nhu cầu khác', 'Notes')}<textarea name="need" rows="3" placeholder="${L('Phòng họp, thời gian dọn vào, ngân sách…', 'Meeting rooms, move-in date, budget…')}">${esc(need)}</textarea></label>
       ${lay ? `<label class="chk lay-attach"><input type="checkbox" name="lay" checked><span>${L('Gửi kèm bố trí', 'Attach layout')} <b>${esc(lay.name)}</b> (${getFit(u).seats} ${L('chỗ', 'seats')})</span></label>` : ''}
       <p class="muted small">${L('Bản demo: yêu cầu được lưu ngay trên trình duyệt này để mô phỏng việc gửi cho đội cho thuê (xem ở vai Chủ tòa). Bản thật gửi email / Zalo OA và lưu vào máy chủ của tòa nhà.', 'Demo: the request is stored in this browser to simulate delivery to the leasing team (see the landlord role). The real product sends e-mail / Zalo OA and stores it on the building’s server.')}</p>
       <div class="row gap-s end">
@@ -1137,7 +1418,7 @@ function renderAdmin() {
               `<div class="adm-item"><div class="row between gap-s"><span><b>${esc(l.name)}</b>${l.sim ? '' : ' <span class="pill" style="--c:#2e7dd1">mới</span>'}</span><span class="small muted">${new Date(l.ts).toLocaleDateString('vi-VN')}</span></div>
               <div class="small muted">Ô <a href="#" data-unit="${esc(l.unit)}">${esc(l.unit)}</a> · ${esc([l.company, l.phone, l.people ? `${l.people} người` : '', l.need].filter(Boolean).join(' · '))}${l.date ? ` · muốn xem ${esc(l.date.split('-').reverse().join('/'))}` : ''}</div>
               ${x.lay}
-              <div class="row between gap-s" style="margin-top:4px"><span class="small muted">${esc(SOURCES[l.source] || l.source)}${x.who ? ` · ${x.who}` : ''}</span><select data-lead="${esc(l.id)}">${Object.entries(LEAD_STATUS)
+              <div class="row between gap-s" style="margin-top:4px"><span class="small muted">${esc(SOURCES[l.source] || l.source)}${x.who ? ` · ${x.who}` : ''}</span>${['won', 'lost'].includes(l.status) || !state.units.has(l.unit) || state.units.get(l.unit).status === 'leased' ? '' : `<button class="btn btn-ghost btn-sm" data-quote="${esc(l.id)}">Báo giá</button>`}<select data-lead="${esc(l.id)}">${Object.entries(LEAD_STATUS)
                 .map(([k, v]) => `<option value="${k}" ${k === l.status ? 'selected' : ''}>${v}</option>`)
                 .join('')}</select></div></div>`,
           )
@@ -1197,6 +1478,10 @@ function renderAdmin() {
     ADMIN.floor = e.target.value;
     renderAdmin();
   };
+  host.querySelectorAll('[data-quote]').forEach((b) => (b.onclick = () => {
+    const l = leads.find((x) => x.id === b.dataset.quote);
+    deals.openQuote({ unit: state.units.get(l.unit), lead: l });
+  }));
   $('adm-csv').onclick = () => downloadBlob(leadsCsv(leads), `lead-${state.bid}.csv`, 'text/csv;charset=utf-8');
   host.querySelectorAll('select[data-lead]').forEach((s) =>
     s.addEventListener('change', () => {
@@ -1217,10 +1502,11 @@ function renderAdmin() {
       return;
     }
     if (f === 'status' && v === 'leased' && u.ready) u.ready = null;
-    u[f] = f === 'ready' ? v || null : v;
-    st.setUnit(u.id, { [f]: u[f], ...(f === 'status' ? { ready: u.ready } : {}) });
+    st.setUnit(u.id, { [f]: f === 'ready' ? v || null : v, ...(f === 'status' ? { ready: u.ready } : {}) });
+    st.applyTo(state.units);
     if (f === 'status') st.closeHoldFor(u.id, v);
     clearCaches();
+    if (f === 'status') applyPaint();
     if (state.floor === u.floor) scene.setTiles(scene.current, floorUnits(u.floor), state.unit);
     renderOverview();
     renderUnit();
@@ -1257,10 +1543,10 @@ function renderAdmin() {
 // ---------------------------------------------------------------- drawing -> 3D pipeline
 function renderPipeline() {
   const b = state.building;
-  const keys = Object.keys(b.plans);
+  const keys = Object.keys(b.plans).filter((k) => !k.includes('@'));
   const plan = b.plans[state.planKey] || b.plans[keys[0]];
   const st = plan.stats;
-  const floorsOf = (k) => b.floors.filter((f) => !f.podium && f.key === k).map((f) => f.n);
+  const floorsOf = (k) => b.floors.filter((f) => !f.podium && f.base === k).map((f) => f.n);
   const range = (k) => {
     const f = floorsOf(k);
     return f.length ? (f.length > 1 ? `tầng ${f[0]}–${f[f.length - 1]}` : `tầng ${f[0]}`) : '';
@@ -1319,8 +1605,8 @@ function renderPipeline() {
     renderPipeline();
   });
   $('btn-play').onclick = () => {
-    const f = b.floors.find((x) => !x.podium && x.key === state.planKey);
-    if (state.floor == null || scene.current?.key !== state.planKey) goFloor(f.n);
+    const f = b.floors.find((x) => !x.podium && x.base === state.planKey);
+    if (state.floor == null || scene.current?.base !== state.planKey) goFloor(f.n);
     state.overlay = false;
     renderToolbar();
     toast('Bản vẽ 2D gốc → tường được đùn lên 3 m, cửa và kính được khoét theo ký hiệu.', 'info', 3500);
@@ -1344,13 +1630,13 @@ async function editPlan(key) {
       plan: b.plans[key],
       title: `${b.name} · mặt bằng kiểu ${key}`,
       onApply: (plan) => {
-        const plans = { ...b.plans, [key]: plan };
+        const plans = Object.fromEntries(Object.entries({ ...b.plans, [key]: plan }).filter(([k]) => !k.includes('@')));
         const nb = makeBuilding({ name: b.name, plans, floors: b.floors, sample: b.sample, keep: b.units });
         const r = registry.find((x) => x.id === state.bid);
         if (r) r.building = nb;
         const floor = state.floor;
         setBuilding(nb, state.bid);
-        const f = nb.floors.find((x) => !x.podium && (x.n === floor || x.key === key));
+        const f = nb.floors.find((x) => !x.podium && (x.n === floor || x.base === key));
         if (f) goFloor(f.n);
         showTab('pipe');
         toast(`Đã áp dụng: ${plan.stats.walls + plan.stats.singles} đoạn tường, ${plan.stats.doors} cửa, ${plan.stats.windows} cửa sổ, ${plan.areas.length} ô.`, 'ok', 4000);
@@ -1584,6 +1870,7 @@ function stopTour() {
 function tourRole(role) {
   state.role = role;
   applyRole();
+  applyPaint();
   renderAll();
   if (!tabAllowed(activeTab)) showTab(state.unit ? 'unit' : 'overview');
 }
@@ -1627,7 +1914,7 @@ async function runTour() {
     const fit = getFit(target);
     const a = analysis(target);
     const cost = leaseCost(target, { people: state.need.people });
-    await step(`<b>${L('Ô', 'Unit')} ${esc(target.id)} · ${fmt(target.area)} m² · ${fit.seats} ${L('chỗ', 'desks')}${fit.rooms.length ? ` + ${fit.rooms.length} ${L('phòng', 'rooms')}` : ''}</b><span>${L('Nhìn về', 'Looks')} ${esc(a.facing.map(([d]) => cmp(d)).join(', ') || '—')} · ≈ ${money(cost.total)}/${L('tháng gồm phí, VAT', 'month all-in')}.</span>`, 5000);
+    await step(`<b>${L('Ô', 'Unit')} ${esc(target.id)} · ${fmt(target.area)} m² · ${fit.seats} ${L('chỗ', 'desks')}${fit.rooms.length ? ` + ${fit.rooms.length} ${L('phòng', 'rooms')}` : ''}</b><span>${L('Nhìn về', 'Looks')} ${esc(a.facing.map(([d]) => cmp(d)).join(', ') || '—')} · ≈ ${fmtMoney(cost.total)}/${L('tháng gồm phí, VAT', 'month all-in')}.</span>`, 5000);
     // furniture: blocks find their own place, desks underneath make way
     await openFurniture();
     if (!T.alive) throw new Error('stop');
@@ -1664,8 +1951,20 @@ async function runTour() {
       showTab('broker');
       await step(`<b>${L('Môi giới có bàn làm việc riêng', 'Brokers get their own desk')}</b><span>${L('Link mang mã của họ, đăng ký khách để được bảo vệ, xin giữ chỗ, gửi bộ đề xuất (mô phỏng).', 'Links carry their code, clients are registered and protected, units can be put on hold (simulated).')}</span>`, 5000);
       tourRole('owner');
+      goBuilding();
+      showTab('money');
+      await step('<b>Chủ tòa thấy tiền ngay trên mô hình</b><span>Mỗi khối tô theo ngày hết hợp đồng, đỏ là ô đang trống. Hệ thống xếp sẵn việc nên làm trước (số liệu mô phỏng).</span>', 6000);
+      const big = money.showcase();
+      if (big) {
+        money.openPlan(big.id, 'split');
+        const { best } = money.compare(big);
+        await step(`<b>Ô ${esc(big.id)} rộng ${fmt(big.area)} m²: chờ, giảm giá hay chia nhỏ?</b><span>Vách, cửa, chỗ ngồi của hai nửa hiện ngay trên 3D. So bằng tiền sau 3 năm, máy đề xuất: <b>${esc(best.name.charAt(0).toLowerCase() + best.name.slice(1))}</b>.</span>`, 7000);
+        money.closePreview();
+      }
+      showTab('deals');
+      await step('<b>Báo giá, trả giá, duyệt và ký ở một chỗ</b><span>Hệ thống gợi ý cách trả lời khách có giá trị tương đương; ký xong thì dòng tiền và mô hình đổi theo.</span>', 5500);
       showTab('admin');
-      await step('<b>Chủ tòa biết khách nào quan tâm ô nào</b><span>Lượt xem, thời gian xem, lead và tỷ lệ chuyển đổi; sửa giá, trạng thái là mô hình đổi ngay.</span>', 5500);
+      await step('<b>Chủ tòa biết khách nào quan tâm ô nào</b><span>Lượt xem, thời gian xem, lead và tỷ lệ chuyển đổi; sửa giá, trạng thái là mô hình đổi ngay.</span>', 4500);
     }
     state.hour = 18.6;
     $('hour').value = String(state.hour);
@@ -1695,13 +1994,26 @@ $('hour').addEventListener('input', (e) => {
   applySun();
 });
 function renderLegend() {
-  $('legend').innerHTML = `<div class="small" style="font-weight:700;margin-bottom:4px">${L('Trạng thái ô', 'Unit status')}</div>${Object.keys(STATUS)
+  const own = state.role === 'owner' && !EMBED;
+  const seg = own ? `<div class="seg legend-seg"><button data-paint="0" aria-pressed="${!state.paint}">Trạng thái</button><button data-paint="1" aria-pressed="${state.paint}">Hợp đồng</button></div>` : '';
+  if (state.paint)
+    return ($('legend').innerHTML = `${seg}${EXPIRY.map((e) => `<div class="legend-row"><span class="dot" style="background:${e.color};margin:0"></span>${e.label}</div>`).join('')}<div class="small muted" style="margin-top:6px">Hợp đồng là mô phỏng</div>`);
+  $('legend').innerHTML = seg + `<div class="small" style="font-weight:700;margin-bottom:4px">${L('Trạng thái ô', 'Unit status')}</div>${Object.keys(STATUS)
     .map((k) => `<div class="legend-row"><span class="dot" style="background:${STATUS[k].color};margin:0"></span>${stLabel(k)}</div>`)
     .join('')}<div class="small muted" style="margin-top:6px">${L('Dữ liệu cho thuê là mô phỏng', 'Leasing data are simulated')}</div>`;
 }
+$('legend').addEventListener('click', (e) => {
+  const v = e.target.closest('[data-paint]')?.dataset.paint;
+  if (v == null) return;
+  state.paintPinned = v === '1';
+  if (v === '1' && state.needResults) showTab('money');
+  if (v === '0' && activeTab === 'money') showTab('overview');
+  applyPaint();
+  renderOverview();
+});
 $('pkg').innerHTML = packagePanelHTML('lease');
 document.querySelector('.side').addEventListener('click', (e) => {
-  if (ui.onClick(e)) return;
+  if (ui.onClick(e) || money.onClick(e) || deals.onClick(e)) return;
   const nu = e.target.closest('[data-need-unit]');
   if (nu) {
     state.needOn = true;
@@ -1757,18 +2069,21 @@ if (EMBED) {
 // ---------------------------------------------------------------- opening a link
 // A link names its building, unit, layout or proposal; anything unknown falls back to the sample building.
 async function openFromHash(a) {
+  const before = JSON.stringify(state.linkOps);
+  state.linkOps = a.floors && state.role === 'tenant' ? decodeOps(a.floors) : null;
+  state.offer = a.deal && a.unit && a.offer ? { id: a.deal, unit: a.unit, code: a.offer } : null;
   const known = registry.some((r) => r.id === a.building);
   if (state.bid !== (known ? a.building : 'dn07')) {
     const r = registry.find((x) => x.id === (known ? a.building : 'dn07'));
     r.building ||= await r.make();
     setBuilding(r.building, r.id);
-  }
+  } else if (before !== JSON.stringify(state.linkOps)) redrawFloors(syncFloors());
   const asked = a.unit || a.set.length;
   if (a.set.length) {
     state.proposal = a.set.filter((x) => state.units.has(x.unit));
     renderOverview();
   }
-  if (a.unit && state.units.has(a.unit)) openUnit(a.unit, a.layout, a.name);
+  if (a.unit && (state.units.has(a.unit) || successors(a.unit).length)) openUnit(a.unit, a.layout, a.name);
   else if (asked && (!known || !state.proposal?.length)) toast(L('Link này trỏ tới ô không có trong tòa nhà mẫu (có thể từ bản vẽ tải lên ở máy khác).', 'This link points to a unit that is not in the sample building.'), 'warn', 6000);
 }
 // a link pasted into the same tab only changes the hash

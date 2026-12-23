@@ -205,6 +205,7 @@ export function createPartnerUI(app) {
           .map((c) => `<div class="adm-item"><div class="row between gap-s"><b>${esc(c.company || c.name)}</b>${c.live ? pill(`còn ${daysLeft(c.until)} ngày`, '#2f9e6b') : pill('hết bảo vệ', '#8d97a8')}</div><div class="small muted">${esc([c.name, c.phone, c.people ? `${c.people} người` : '', c.need].filter(Boolean).join(' · '))}${c.units?.length ? ` · ô ${c.units.map((x) => `<a href="#" data-unit="${esc(x)}">${esc(x)}</a>`).join(', ')}` : ''}</div></div>`)
           .join('') || '<p class="muted small">Chưa có khách.</p>'}</div>
       </div>
+      ${app.brokerDeals?.() || ''}
       <div class="block">
         <h3>Yêu cầu giữ chỗ (${holds.length})</h3>
         <div class="adm-list" style="max-height:260px">${holds

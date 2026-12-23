@@ -53,7 +53,7 @@ const M = {
   meetTable: new THREE.MeshStandardMaterial({ color: 0x6b4f3a, roughness: 0.5 }),
   realRoad: new THREE.MeshStandardMaterial({ color: 0xa3a9b2, roughness: 1 }),
 };
-const SHELL = { color: 0x6b9cc2, opacity: 0.62 };
+const SHELL = { color: 0x6b9cc2, opacity: 0.62, painted: 0.06 };
 const LINE2D = new THREE.LineBasicMaterial({ color: 0x1b4f8a });
 const ARC = new THREE.LineBasicMaterial({ color: 0x8a5a2b });
 const tileMat = (c, sel) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: sel ? 0.6 : 0.32, depthWrite: false, side: THREE.DoubleSide });
@@ -130,6 +130,8 @@ export class LeaseScene {
     this.onHover = () => {};
     this.onInteract = () => {};
     this.anims = new Map();
+    this.paint = null; // unit -> colour, instead of the status colours
+    this.blocks = new Map(); // unit id -> coloured volume inside the building
     this.night = 0;
     this.resize();
     new ResizeObserver(() => this.resize()).observe(container);
@@ -306,6 +308,7 @@ export class LeaseScene {
   setBuilding(building) {
     this.anims.clear();
     this.clearExtras();
+    this.clearBlocks();
     for (const d of this.detail.values()) this.scene.remove(d.group);
     this.detail.clear();
     this.floorObjs.clear();
@@ -341,7 +344,7 @@ export class LeaseScene {
       const g = new THREE.Group();
       const slab = new THREE.Mesh(gc.slab, M.slab);
       slab.castShadow = slab.receiveShadow = true;
-      const mat = new THREE.MeshStandardMaterial({ color: SHELL.color, transparent: true, opacity: SHELL.opacity, roughness: 0.06, metalness: 0.55, emissive: 0x000000 });
+      const mat = new THREE.MeshStandardMaterial({ color: SHELL.color, transparent: true, opacity: this.shellOpacity, roughness: 0.06, metalness: 0.55, emissive: 0x000000 });
       const shell = new THREE.Mesh(gc.shell, mat);
       shell.castShadow = true;
       shell.userData.floor = f.n;
@@ -503,6 +506,82 @@ export class LeaseScene {
     return { group, walls, lines, plan };
   }
 
+  get shellOpacity() {
+    return this.paint ? SHELL.painted : SHELL.opacity;
+  }
+
+  // One floor gets its own plan (units split or joined there). `old` is the variant it replaces, if any.
+  setFloorPlan(n, key, plan, old = null) {
+    const drop = (k) => {
+      const d = this.detail.get(k);
+      if (!d) return;
+      this.scene.remove(d.group);
+      d.group.traverse((o) => o.geometry?.dispose());
+      this.detail.delete(k);
+    };
+    if (old) drop(old);
+    if (plan && !this.detail.has(key)) this.detail.set(key, this.buildDetail(plan));
+    if (this.current?.n === n) this.current = null; // the next showFloor() draws it again
+  }
+
+  // Colour every unit inside the building (rent, expiry…); null goes back to glass and status colours.
+  setPaint(paint, units = []) {
+    this.clearBlocks();
+    this.paint = paint;
+    if (paint) {
+      const geo = new Map();
+      const mats = new Map();
+      for (const u of units) {
+        const f = this.building.floors.find((x) => x.n === u.floor);
+        const g = this.floorObjs.get(u.floor);
+        if (!f || !g) continue;
+        const k = `${u.key}|${u.label}|${f.h}`;
+        if (!geo.has(k)) {
+          const lp = labelPoint(u.poly);
+          const shape = new THREE.Shape(u.poly.map((p) => new THREE.Vector2(lp[0] + (p[0] - lp[0]) * 0.985 - this.origin[0], lp[1] + (p[1] - lp[1]) * 0.985 - this.origin[1])));
+          geo.set(k, new THREE.ExtrudeGeometry(shape, { depth: f.h - 0.75, bevelEnabled: false }));
+        }
+        const c = paint(u);
+        if (!mats.has(c)) mats.set(c, new THREE.MeshStandardMaterial({ color: c, roughness: 0.75, emissive: c, emissiveIntensity: 0.18 }));
+        const m = new THREE.Mesh(geo.get(k), mats.get(c));
+        m.rotation.x = -Math.PI / 2;
+        m.position.y = 0.4;
+        m.castShadow = true;
+        m.userData = { unit: u.id, floor: u.floor };
+        g.add(m);
+        this.blocks.set(u.id, m);
+      }
+    }
+    for (const g of this.floorObjs.values()) if (!g.userData.lifted) g.userData.shell.material.opacity = this.shellOpacity;
+  }
+  clearBlocks() {
+    const seen = new Set();
+    for (const m of this.blocks.values()) {
+      m.parent?.remove(m);
+      seen.add(m.geometry).add(m.material);
+    }
+    seen.forEach((x) => x.dispose());
+    this.blocks.clear();
+    this.hotBlock?.dispose();
+    this.hotBlock = null;
+  }
+  highlightBlock(id) {
+    for (const [k, m] of this.blocks) {
+      const hot = k === id;
+      if (hot === !!m.userData.cold) continue;
+      if (hot) {
+        m.userData.cold = m.material;
+        this.hotBlock?.dispose();
+        this.hotBlock = m.material.clone();
+        this.hotBlock.emissiveIntensity = 0.75;
+        m.material = this.hotBlock;
+      } else {
+        m.material = m.userData.cold;
+        m.userData.cold = null;
+      }
+    }
+  }
+
   // ---------------------------------------------------------------- modes
   showBuilding() {
     this.mode = 'building';
@@ -532,7 +611,7 @@ export class LeaseScene {
         const dy = 26 + (fn - n) * 3.2;
         moves.push((k) => {
           g.position.y = g.userData.baseY + ease(k) * dy;
-          mat.opacity = SHELL.opacity * (1 - k);
+          mat.opacity = this.shellOpacity * (1 - k);
           g.children[0].visible = g.children[2].visible = k < 0.6;
           if (k >= 1) g.visible = false;
         });
@@ -542,11 +621,12 @@ export class LeaseScene {
         g.visible = true;
         moves.push((k) => {
           g.position.y = lerp(from, g.userData.baseY, ease(k));
-          mat.opacity = SHELL.opacity * k;
+          mat.opacity = this.shellOpacity * k;
           g.children[0].visible = g.children[2].visible = k > 0.4;
         });
       } else if (want === 'rest') {
         g.visible = true;
+        mat.opacity = this.shellOpacity;
       }
     }
     // the roof leaves with the upper floors, otherwise it hides the open floor from above
@@ -628,14 +708,16 @@ export class LeaseScene {
     for (const u of units) {
       const shape = new THREE.Shape(u.poly.map((p) => new THREE.Vector2(p[0] - this.origin[0], p[1] - this.origin[1])));
       const sel = u.id === selected;
-      const m = new THREE.Mesh(new THREE.ShapeGeometry(shape), tileMat(STATUS[u.status].color, sel));
+      const m = new THREE.Mesh(new THREE.ShapeGeometry(shape), tileMat(this.paint ? this.paint(u) : STATUS[u.status].color, sel));
       m.rotation.x = -Math.PI / 2;
       m.position.y = f.elev + 0.34;
       m.userData.unit = u.id;
       m.renderOrder = 2;
       const el = document.createElement('button');
       el.className = `unit-label st-${u.status}${sel ? ' sel' : ''}`;
+      el.dataset.unit = u.id;
       el.innerHTML = `<b>${u.name}</b><span>${Math.round(u.area)} m²</span>`;
+      if (this.paint) el.style.background = `color-mix(in srgb, ${this.paint(u)} 82%, #101820)`;
       el.addEventListener('click', (e) => {
         e.stopPropagation();
         this.onPickUnit(u.id);
@@ -677,6 +759,7 @@ export class LeaseScene {
     this.furniture = null;
     this.moving = null;
     this.marks = null;
+    this.preview = null;
     this.sunLayer = null;
   }
 
@@ -687,7 +770,7 @@ export class LeaseScene {
       o.geometry?.dispose();
       o.element?.remove();
       if (o.isInstancedMesh) o.dispose();
-      if (name === 'marks') o.material?.dispose();
+      if (name === 'marks' || name === 'preview') o.material?.dispose();
     });
     this.extras.remove(g);
     this[name] = null;
@@ -736,6 +819,64 @@ export class LeaseScene {
     }
     this.marks = g;
     this.extras.add(g);
+  }
+
+  // a partition being considered: tinted halves, the new wall and the doors it needs
+  // { parts: [{ poly, color, title, sub, door: { c, u, w, isNew } }], ends: [p, q] | null, gone: [{ a, b }] walls to be removed }
+  setPreview(s) {
+    this.dropExtra('preview');
+    if (!this.current || !s) return;
+    const g = new THREE.Group();
+    const y = this.current.elev + 0.3;
+    const bar = (a, b, h, t, color, opacity, y0 = 0) => {
+      const [x0, z0] = this.to3(a[0], a[1]);
+      const [x1, z1] = this.to3(b[0], b[1]);
+      const m = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(x1 - x0, z1 - z0), h, t), new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false }));
+      m.position.set((x0 + x1) / 2, y + y0 + h / 2, (z0 + z1) / 2);
+      m.rotation.y = Math.atan2(-(z1 - z0), x1 - x0);
+      m.renderOrder = 7;
+      g.add(m);
+      return m;
+    };
+    for (const p of s.parts) {
+      const shape = new THREE.Shape(p.poly.map((q) => new THREE.Vector2(q[0] - this.origin[0], q[1] - this.origin[1])));
+      const m = new THREE.Mesh(new THREE.ShapeGeometry(shape), new THREE.MeshBasicMaterial({ color: p.color, transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide }));
+      m.rotation.x = -Math.PI / 2;
+      m.position.y = y + 0.07;
+      m.renderOrder = 3;
+      g.add(m);
+      if (p.door) {
+        const half = (k) => [p.door.c[0] + p.door.u[0] * p.door.w * k, p.door.c[1] + p.door.u[1] * p.door.w * k];
+        bar(half(-0.5), half(0.5), DOOR_H, 0.24, p.door.isNew ? 0x18a558 : 0x8a5a2b, 0.75);
+      }
+      const el = document.createElement('div');
+      el.className = 'split-label';
+      el.style.setProperty('--c', p.color);
+      el.innerHTML = `<b>${p.title}</b><span>${p.sub}</span>`;
+      const lp = labelPoint(p.poly);
+      const [x, z] = this.to3(lp[0], lp[1]);
+      const lab = new CSS2DObject(el);
+      lab.position.set(x, y + 1.6, z);
+      g.add(lab);
+    }
+    if (s.ends) {
+      const w = bar(s.ends[0], s.ends[1], WALL_H, 0.2, 0x0fb5c2, 0.7);
+      const t0 = performance.now();
+      this.anims.set('split', (t) => {
+        if (!w.parent?.parent) return true;
+        w.material.opacity = 0.6 + 0.25 * Math.sin((t - t0) / 300);
+        return false;
+      });
+    }
+    for (const c of s.gone || []) bar(c.a, c.b, WALL_H + 0.05, 0.28, 0xd13b3b, 0.55);
+    this.preview = g;
+    this.extras.add(g);
+    // the unit's own label would sit on top of the two new ones
+    this.tiles.children.forEach((o) => o.element && (o.element.style.visibility = s.hide?.includes(o.element.dataset.unit) ? 'hidden' : ''));
+  }
+  clearPreview() {
+    this.dropExtra('preview');
+    this.tiles.children.forEach((o) => o.element && (o.element.style.visibility = ''));
   }
 
   buildFurniture(fit, f) {
@@ -1081,12 +1222,17 @@ export class LeaseScene {
     const el = this.renderer.domElement;
     let down = null;
     let hover = null;
+    let hotUnit = null;
     const shells = () => [...this.floorObjs.values()].filter((g) => g.visible && !g.userData.lifted).map((g) => g.userData.shell);
     const pick = (e) => {
       const r = el.getBoundingClientRect();
       ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
       ray.setFromCamera(ndc, this.camera);
       if (this.mode === 'building') {
+        if (this.paint) {
+          const b = ray.intersectObjects([...this.blocks.values()].filter((m) => m.parent.visible && !m.parent.userData.lifted), false)[0];
+          if (b) return { unit: b.object.userData.unit, floor: b.object.userData.floor };
+        }
         const hit = ray.intersectObjects(shells(), false)[0];
         return hit ? { floor: hit.object.userData.floor } : null;
       }
@@ -1171,6 +1317,16 @@ export class LeaseScene {
         return;
       }
       const p = this.mode === 'building' ? pick(e) : null;
+      if (this.paint) {
+        const id = p?.unit ?? null;
+        if (id !== hotUnit) {
+          hotUnit = id;
+          this.highlightBlock(id);
+          el.style.cursor = id ? 'pointer' : '';
+        }
+        this.onHover(p?.floor ?? null, e, id);
+        return;
+      }
       const f = p?.floor ?? null;
       if (f === hover) return;
       if (hover != null) this.highlightFloor(hover, false);
