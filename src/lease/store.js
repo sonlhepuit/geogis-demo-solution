@@ -96,7 +96,7 @@ export const DEFAULT_SETTINGS = { hideTenants: true, brandName: 'Ban quản lý 
 // One store per building (id is stable across reloads: sample ids or the uploaded file name).
 export function createStore(buildingId) {
   const key = `b.${buildingId}`;
-  const blank = () => ({ units: {}, leads: [], views: [], layouts: [], clients: [], holds: [], ops: {}, deals: [], seeded: false, seededPartners: false, seededDeals: false });
+  const blank = () => ({ units: {}, leads: [], views: [], layouts: [], clients: [], holds: [], ops: {}, deals: [], seeded: false, seededLayouts: false, seededPartners: false, seededDeals: false });
   let db = { ...blank(), ...(load(key, null) || {}) };
   const persist = () => save(key, db);
   const settings = () => ({ ...DEFAULT_SETTINGS, ...load('settings', {}) });
@@ -239,6 +239,13 @@ export function createStore(buildingId) {
       }
       persist();
       return old || l;
+    },
+    // layouts that come with the sample building; deleting one keeps it deleted
+    seedLayouts(list) {
+      if (db.seededLayouts || !list.length) return;
+      db.seededLayouts = true;
+      db.layouts.push(...list.map((l) => ({ ...l, sim: true, ts: Date.now() })));
+      persist();
     },
     deleteLayout(id) {
       db.layouts = db.layouts.filter((l) => l.id !== id);
@@ -425,7 +432,7 @@ export function createStore(buildingId) {
       if (db.seeded) return api.seedPartners(units, now);
       const r = rng(hash(buildingId));
       const list = [...units.values()];
-      const weight = list.map((u) => (u.status === 'vacant' ? 3 : u.status === 'hold' ? 2 : 0.4) * (0.6 + r()));
+      const weight = list.map((u) => (u.sign ? 0 : u.status === 'vacant' ? 3 : u.status === 'hold' ? 2 : 0.4) * (0.6 + r()));
       const sum = weight.reduce((a, b) => a + b, 0);
       const pick = () => {
         let x = r() * sum;

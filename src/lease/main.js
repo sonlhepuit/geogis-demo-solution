@@ -7,7 +7,8 @@ import { sampleDxf, parseDxf, layerSummary, recognizePlan, analyzeUnit, compass8
 import { LeaseScene, STATUS } from './scene.js';
 import { createStore, LEAD_STATUS, SOURCES, leadsCsv, partnerById } from './store.js';
 import { createSpace, decodeLayout, encodeLayout, itemsFromFit, layoutSvg, summary, sunAtDesks, toFit } from './furnish-core.js';
-import { buildHash, parseHash, cleanRef, canShare } from './links.js';
+import { buildHash, parseHash, cleanRef, canShare, DEFAULT_BUILDING } from './links.js';
+import { DEMO, signOf } from './demo.js';
 import { createPartnerUI } from './broker.js';
 import { loadContext } from './osm.js';
 import { EXPIRY, monthOf, seedLease, settle } from './finance.js';
@@ -165,10 +166,11 @@ function planFromDxf(text, mapping, opts) {
   return recognizePlan(doc, map, opts);
 }
 
-function makeBuilding({ name, plans, floors, sample, keep }) {
+// `fixed` replaces the random fields of some units, `demoFloor` is the floor opened first
+function makeBuilding({ name, plans, floors, sample, keep, fixed = {}, demoFloor = null, layouts = [] }) {
   // `base` is the plan type from the drawing; `key` changes when units of this floor are split or joined
   floors = floors.map((f) => ({ ...f, key: f.base ?? f.key, base: f.base ?? f.key, opsKey: '[]', done: [] }));
-  const b = { name, plans, floors, units: new Map(), sample, keep: keep && new Map(keep), gone: new Map() };
+  const b = { name, plans, floors, units: new Map(), sample, keep: keep && new Map(keep), gone: new Map(), fixed, demoFloor, layouts };
   for (const f of floors) if (!f.podium) for (const u of baseUnits(b, f)) b.units.set(u.id, u);
   return b;
 }
@@ -210,7 +212,9 @@ function baseUnits(b, f) {
         const q = rng(idSeed(id));
         if (status === 'leased') u.lease = seedLease(price, q, monthOf());
         else u.vacantSince = monthOf() - 1 - Math.floor(q() * 9);
+        Object.assign(u, b.fixed[id]);
       }
+      if (prev?.sign) u.sign = prev.sign;
     }
   }
   return [...units.values()];
@@ -330,10 +334,10 @@ function applyPaint() {
 }
 
 function sampleBuilding() {
-  const plans = { A: planFromDxf(sampleDxf('A')), B: planFromDxf(sampleDxf('B')) };
+  const plans = Object.fromEntries(['A', 'B', 'C'].map((k) => [k, planFromDxf(sampleDxf(k))]));
   const floors = [{ n: 1, podium: true, elev: 0, h: 9, key: 'A' }];
-  for (let n = 3; n <= 20; n++) floors.push({ n, elev: 9 + (n - 3) * 3.8, h: 3.8, key: n <= 11 ? 'A' : 'B' });
-  return makeBuilding({ name: 'Tòa văn phòng DN-07 (mô phỏng)', plans, floors, sample: true });
+  for (let n = 3; n <= 20; n++) floors.push({ n, elev: 9 + (n - 3) * 3.8, h: 3.8, key: DEMO.planOf(n) });
+  return makeBuilding({ name: DEMO.name, plans, floors, sample: true, fixed: DEMO.fixed(monthOf()), demoFloor: DEMO.floor, layouts: DEMO.layouts });
 }
 
 const MESSY_URL = new URL('../../samples/mat-bang-tang-7-mo-phong.dxf', location.href).href;
@@ -348,7 +352,7 @@ async function messyBuilding() {
 
 // buildings the landlord manages (admin tab); uploads are added for this session
 const registry = [
-  { id: 'dn07', name: 'Tòa văn phòng DN-07 (mô phỏng)', make: async () => sampleBuilding() },
+  { id: DEFAULT_BUILDING, name: DEMO.name, make: async () => sampleBuilding() },
   { id: 't7', name: 'Tòa T7 dựng từ bản vẽ “thực tế” mẫu (mô phỏng)', make: messyBuilding },
 ];
 
@@ -369,6 +373,18 @@ function setBuilding(b, id) {
   syncFloors(b, false);
   state.store.applyTo(b.units);
   state.store.seedDeals(b.units);
+  state.store.seedLayouts(
+    b.layouts.filter((l) => b.units.has(l.unit)).map((l) => {
+      const { seats, text } = summary(decodeLayout(l.code, b.units.get(l.unit)), 'vi');
+      return { ...l, seats, text };
+    }),
+  );
+  // the furniture that came with the building is on show from the start
+  for (const l of state.store.layouts()) {
+    const u = l.sim && b.units.get(l.unit);
+    const items = u && decodeLayout(l.code, u);
+    if (items) state.custom.set(u.id, { id: l.id, name: l.name, items });
+  }
   state.spaces = null;
   money.forget();
   state.floor = null;
@@ -481,7 +497,8 @@ function goFloor(n, { fly = true } = {}) {
 function refreshExtras() {
   if (state.floor == null || !scene.current) return;
   scene.setSunMap(state.sunMapOn ? getSunMap(state.floor) : null);
-  const u = state.unit && state.units.get(state.unit);
+  // a floor with a single tenant shows its furniture without having to pick the unit first
+  const u = state.units.get(state.unit) || (floorUnits(state.floor).length === 1 ? floorUnits(state.floor)[0] : null);
   if (!furnish && !preview) scene.setDesks(u && u.floor === state.floor && state.showDesks ? getFit(u) : null);
   $('sun-legend').hidden = !state.sunMapOn;
 }
@@ -967,7 +984,7 @@ function renderOverview() {
       const cells = us
         .map(
           (u) =>
-            `<button class="stk-cell st-${u.status}${match(u) ? '' : ' dim'}${u.id === state.unit ? ' sel' : ''}${needIds.has(u.id) ? ' need' : ''}" style="flex-grow:${Math.round(u.area)}${state.paint ? `;background:${money.color(u)}` : ''}" data-unit="${esc(u.id)}" title="${esc(u.id)} · ${fmt(u.area)} m² · ${stLabel(u.status)}">${esc(u.label)}</button>`,
+            `<button class="stk-cell st-${u.status}${match(u) ? '' : ' dim'}${u.id === state.unit ? ' sel' : ''}${needIds.has(u.id) ? ' need' : ''}" style="flex-grow:${Math.round(u.area)}${state.paint ? `;background:${money.color(u)}` : ''}" data-unit="${esc(u.id)}" title="${esc(u.id)} · ${fmt(u.area)} m² · ${stLabel(u.status)}">${esc(signOf(u) || u.label)}</button>`,
         )
         .join('');
       return `<div class="stk-row${f.n === state.floor ? ' cur' : ''}"><button class="stk-fl" data-floor="${f.n}">${f.n}</button><div class="stk-cells">${cells}</div></div>`;
@@ -1126,7 +1143,7 @@ function renderUnit() {
   if (sm.hotShare > 0.12) tips.push(L(`${fmt(sm.hotShare * 100)}% diện tích có nắng trực tiếp trên 2 giờ: nên chừa khoảng sát kính, xoay màn hình vuông góc với cửa sổ.`, `${fmt(sm.hotShare * 100)}% of the floor gets over 2 h of direct sun: keep desks back from the glass, screens perpendicular to windows.`));
   if (a.shadedHours >= 1) tips.push(L(`Nhà lân cận che khoảng ${fmt(a.shadedHours, 1)} giờ nắng trong ngày này.`, `Neighbouring buildings block about ${fmt(a.shadedHours, 1)} h of sun on this day.`));
   const needTxt = `${state.need.people} ${L('người', 'people')}${state.need.meeting ? `, ${state.need.meeting} ${L('phòng họp', 'meeting room(s)')}` : ''}${state.need.pantry ? ', pantry' : ''}`;
-  const showTenant = u.status === 'leased' && u.tenant && !settings.hideTenants && !EMBED;
+  const showTenant = signOf(u) || (u.status === 'leased' && u.tenant && !settings.hideTenants && !EMBED);
   const lay = state.custom.get(u.id);
   const saved = state.store.layouts(u.id);
   host.innerHTML = `
@@ -1631,7 +1648,7 @@ async function editPlan(key) {
       title: `${b.name} · mặt bằng kiểu ${key}`,
       onApply: (plan) => {
         const plans = Object.fromEntries(Object.entries({ ...b.plans, [key]: plan }).filter(([k]) => !k.includes('@')));
-        const nb = makeBuilding({ name: b.name, plans, floors: b.floors, sample: b.sample, keep: b.units });
+        const nb = makeBuilding({ name: b.name, plans, floors: b.floors, sample: b.sample, keep: b.units, fixed: b.fixed, demoFloor: b.demoFloor, layouts: b.layouts });
         const r = registry.find((x) => x.id === state.bid);
         if (r) r.building = nb;
         const floor = state.floor;
@@ -1790,7 +1807,7 @@ async function buildFromUpload({ scale, ratio, north, floors: nFloors = 12 }) {
 $('mode').addEventListener('click', (e) => {
   const m = e.target.closest('[data-mode]')?.dataset.mode;
   if (m === 'building') goBuilding();
-  if (m === 'floor') goFloor(state.floor ?? (state.unit ? state.units.get(state.unit).floor : state.building.floors.find((f) => !f.podium).n));
+  if (m === 'floor') goFloor(state.floor ?? (state.unit ? state.units.get(state.unit).floor : state.building.demoFloor ?? state.building.floors.find((f) => !f.podium).n));
 });
 $('floor-sel').addEventListener('change', (e) => (e.target.value ? goFloor(Number(e.target.value)) : goBuilding()));
 const stepFloor = (d) => {
@@ -1900,6 +1917,12 @@ async function runTour() {
     scene.controls.autoRotate = true;
     await step(`<b>${esc(state.building.name)}</b><span>${L('Mặt bằng từng tầng được dựng tự động từ bản vẽ 2D (DXF/PDF), không cần mô hình BIM. Nhà xung quanh lấy từ OpenStreetMap.', 'Every floor is built automatically from 2D drawings (DXF/PDF), no BIM model needed. Surroundings come from OpenStreetMap.')}</span>`, 5000);
     scene.controls.autoRotate = false;
+    const home = [...state.units.values()].find((u) => u.floor === state.building.demoFloor && signOf(u));
+    if (home) {
+      goFloor(home.floor);
+      await step(`<b>${L(`Tầng ${home.floor}: ${esc(signOf(home))} thuê trọn tầng`, `Floor ${home.floor}: ${esc(signOf(home))} rents the whole floor`)}</b><span>${fmt(home.area)} m² · ${getFit(home).seats} ${L('chỗ ngồi. Hợp đồng và bố trí nội thất là mô phỏng.', 'seats. Contract and furniture are simulated.')}</span>`, 5500);
+      goBuilding();
+    }
     // tenant brief -> matching units
     state.need = { ...state.need, people: 30, meeting: 1, pantry: true, budget: 0, facing: '' };
     renderOverview();
@@ -2073,8 +2096,8 @@ async function openFromHash(a) {
   state.linkOps = a.floors && state.role === 'tenant' ? decodeOps(a.floors) : null;
   state.offer = a.deal && a.unit && a.offer ? { id: a.deal, unit: a.unit, code: a.offer } : null;
   const known = registry.some((r) => r.id === a.building);
-  if (state.bid !== (known ? a.building : 'dn07')) {
-    const r = registry.find((x) => x.id === (known ? a.building : 'dn07'));
+  if (state.bid !== (known ? a.building : DEFAULT_BUILDING)) {
+    const r = registry.find((x) => x.id === (known ? a.building : DEFAULT_BUILDING));
     r.building ||= await r.make();
     setBuilding(r.building, r.id);
   } else if (before !== JSON.stringify(state.linkOps)) redrawFloors(syncFloors());

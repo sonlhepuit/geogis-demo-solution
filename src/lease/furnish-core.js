@@ -2,7 +2,7 @@
 // clusters, meeting rooms, pantry, reception…) inside one unit. Works on a copy: the landlord's plan is
 // never changed. Items are { id, k, x, y, r, n?, w? }: kind, centre in plan metres, quarter turns, and for
 // desk clusters the number of facing pairs and the pair width.
-import { pointInPolygon, distToSeg, polygonCentroid, fillDesks } from './plan.js';
+import { pointInPolygon, distToSeg, polygonCentroid, outlineEdges, fillDesks } from './plan.js';
 
 const len = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -73,6 +73,7 @@ export function createSpace(plan, unit) {
   const xs = poly.map((p) => p[0]);
   const ys = poly.map((p) => p[1]);
   const bb = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  const edges = outlineEdges(poly);
   const near = (a, b, m) => Math.max(a[0], b[0]) > bb[0] - m && Math.min(a[0], b[0]) < bb[2] + m && Math.max(a[1], b[1]) > bb[1] - m && Math.min(a[1], b[1]) < bb[3] + m;
   const walls = plan.walls.filter((w) => near(w.a, w.b, 0.6));
   const ends = (o) => [[o.c[0] - (o.u[0] * o.w) / 2, o.c[1] - (o.u[1] * o.w) / 2], [o.c[0] + (o.u[0] * o.w) / 2, o.c[1] + (o.u[1] * o.w) / 2]];
@@ -108,7 +109,7 @@ export function createSpace(plan, unit) {
     const q = [r[0] + e, r[1] + e, r[2] - e, r[3] - e];
     const out = [];
     const cs = rectPoly(q);
-    if (cs.some((c) => !pointInPolygon(c, poly)) || poly.some((p, i) => segHitsRect(p, poly[(i + 1) % poly.length], q))) out.push('out');
+    if (cs.some((c) => !pointInPolygon(c, poly)) || edges.some(([a, b]) => segHitsRect(a, b, q))) out.push('out');
     if (walls.some((w) => segRectDist(w.a, w.b, q) < w.t / 2) || glass.some((g) => segRectDist(g.s[0], g.s[1], q) < g.t / 2)) out.push('wall');
     if (solids.some((s) => s.some((p, i) => inRect(p, q) || segHitsRect(p, s[(i + 1) % s.length], q)) || pointInPolygon([(q[0] + q[2]) / 2, (q[1] + q[3]) / 2], s))) out.push('solid');
     if (doors.some((d) => pointRect(d.c, q) < d.w / 2 + 0.5)) out.push('door');

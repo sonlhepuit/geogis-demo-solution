@@ -2,7 +2,7 @@
 // Pages are drawn on canvas (so Vietnamese text renders with the page font), encoded as JPEG and
 // wrapped in a minimal hand-written PDF. No server, no extra dependencies.
 // pdfFromJpegs() has no DOM dependency and runs in Node too.
-import { labelPoint, compass8 } from './plan.js';
+import { labelPoint, outlineEdges, compass8 } from './plan.js';
 
 const RAD = Math.PI / 180;
 const FONT = "'Be Vietnam Pro', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
@@ -368,6 +368,14 @@ export function drawFloorPlan(
     pts.forEach((p, i) => (i ? ctx.lineTo(X(p), Y(p)) : ctx.moveTo(X(p), Y(p))));
     ctx.closePath();
   };
+  const outline = (pts) => {
+    if (outlineEdges(pts).length === pts.length) return poly(pts);
+    ctx.beginPath();
+    for (const [a, b] of outlineEdges(pts)) {
+      ctx.moveTo(X(a), Y(a));
+      ctx.lineTo(X(b), Y(b));
+    }
+  };
   const seg = (a, b) => {
     ctx.beginPath();
     ctx.moveTo(X(a), Y(a));
@@ -536,7 +544,7 @@ export function drawFloorPlan(
   // unit outlines and labels
   for (const u of units) {
     if (u.id === hl?.id) continue;
-    poly(u.poly);
+    outline(u.poly);
     ctx.strokeStyle = hexA(statusColors[u.status] || '#8d97a8', 0.85);
     ctx.lineWidth = 1.6;
     ctx.setLineDash([7, 5]);
@@ -544,7 +552,7 @@ export function drawFloorPlan(
     ctx.setLineDash([]);
   }
   if (hl) {
-    poly(hl.poly);
+    outline(hl.poly);
     ctx.strokeStyle = accent;
     ctx.lineWidth = 5;
     ctx.stroke();

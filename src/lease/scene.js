@@ -5,7 +5,8 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { sunPosition, siteDate, labelPoint, OPENING } from './plan.js';
+import { signOf } from './demo.js';
+import { sunPosition, siteDate, labelPoint, outlineEdges, OPENING } from './plan.js';
 
 export const WALL_H = 3.0;
 const SILL = OPENING.sill;
@@ -70,6 +71,14 @@ function rng(seed) {
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+// A unit that runs all the way round the core is labelled and framed at the middle of the floor.
+function ringCentre(poly) {
+  if (outlineEdges(poly).length === poly.length) return null;
+  const xs = poly.map((p) => p[0]);
+  const ys = poly.map((p) => p[1]);
+  return [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
 }
 
 export class LeaseScene {
@@ -685,6 +694,7 @@ export class LeaseScene {
   focusUnit(unit) {
     const f = this.current;
     if (!f) return;
+    if (ringCentre(unit.poly)) return this.fitFloor(); // the unit is the floor
     const lp = labelPoint(unit.poly);
     const [x, z] = this.to3(lp[0], lp[1]);
     const xs = unit.poly.map((p) => p[0]);
@@ -716,26 +726,25 @@ export class LeaseScene {
       const el = document.createElement('button');
       el.className = `unit-label st-${u.status}${sel ? ' sel' : ''}`;
       el.dataset.unit = u.id;
-      el.innerHTML = `<b>${u.name}</b><span>${Math.round(u.area)} m²</span>`;
+      el.innerHTML = signOf(u) ? `<b>${signOf(u)}</b><span>${u.name} · ${Math.round(u.area)} m²</span>` : `<b>${u.name}</b><span>${Math.round(u.area)} m²</span>`;
       if (this.paint) el.style.background = `color-mix(in srgb, ${this.paint(u)} 82%, #101820)`;
       el.addEventListener('click', (e) => {
         e.stopPropagation();
         this.onPickUnit(u.id);
       });
-      const lp = labelPoint(u.poly);
-      const [x, z] = this.to3(lp[0], lp[1]);
+      const mid = ringCentre(u.poly);
+      const [x, z] = this.to3(...(mid || labelPoint(u.poly)));
       const lab = new CSS2DObject(el);
-      lab.position.set(x, f.elev + 1.2, z);
+      lab.position.set(x, f.elev + (mid ? 4 : 1.2), z);
       this.tiles.add(m, lab);
       this.tileById.set(u.id, m);
       if (sel) {
         // glowing outline around the selected unit
-        const pts = u.poly.map((p) => {
+        const pts = outlineEdges(u.poly).flat().map((p) => {
           const [px, pz] = this.to3(p[0], p[1]);
           return new THREE.Vector3(px, f.elev + 0.4, pz);
         });
-        pts.push(pts[0].clone());
-        const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0x0fd3e0 }));
+        const line = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0x0fd3e0 }));
         this.tiles.add(line);
         const t0 = performance.now();
         this.anims.set('pulse', (t) => {
@@ -996,7 +1005,7 @@ export class LeaseScene {
       box(0.4, 0.55, 0.4, M.chair, 0, 0.28, 0.2);
     }
     const el = document.createElement('div');
-    el.className = `room-label ${r.kind}`;
+    el.className = `room-label rl-${r.kind}`; // prefixed: ".phone" is a device frame elsewhere on the site
     el.textContent = r.label || (r.kind === 'meeting' ? `Họp ${r.cap}` : 'Pantry');
     const lab = new CSS2DObject(el);
     lab.position.set(cx, base + H + 0.4, cz);

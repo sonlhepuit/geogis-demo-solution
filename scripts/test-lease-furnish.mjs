@@ -1,7 +1,8 @@
 // Pure-logic tests for the Leasing Twin furniture editor and share links (offline, Node).
 import { readFileSync } from 'node:fs';
-import { sampleDxf, parseDxf, layerSummary, recognizePlan, fitOut, fitForNeed, sunMap } from '../src/lease/plan.js';
+import { outlineEdges, sampleDxf, parseDxf, layerSummary, recognizePlan, fitOut, fitForNeed, sunMap } from '../src/lease/plan.js';
 import { CATALOG, createSpace, itemRect, itemSize, itemsFromFit, splitDesks, joinDesks, toFit, summary, encodeLayout, decodeLayout, overlaps, segRectDist, sunAtDesks, layoutSvg } from '../src/lease/furnish-core.js';
+import { DEMO, signOf } from '../src/lease/demo.js';
 
 let failed = 0;
 const ok = (cond, msg) => {
@@ -82,6 +83,21 @@ const s = sunAtDesks(sunMap(plan, '2026-06-21'), toFit(base));
 ok(s && s.avg >= 0 && s.hot <= 1, `sun at desks: ${s.avg.toFixed(2)} h on average`);
 ok(/<svg[\s\S]*ls-desk[\s\S]*<\/svg>/.test(layoutSvg(plan, u, toFit(next))) && !/NaN|undefined/.test(layoutSvg(plan, u, toFit(next))), 'layout thumbnail');
 ok(itemsFromFit({ pairs: [], rooms: [] }).length === 0 && !overlaps([0, 0, 1, 1], [1, 0, 2, 1]), 'empty layout, touching blocks do not collide');
+
+// the demo floor: one company on the whole floor, furniture that comes with the sample building
+const whole = load(sampleDxf('C'));
+const hq = { ...whole.areas[0], id: '06.01' };
+const spC = createSpace(whole, hq);
+for (const l of DEMO.layouts) {
+  const items = decodeLayout(l.code, hq);
+  ok(l.unit === hq.id && items.length === l.code.split('.').length && spC.issues(items).size === 0, `${l.name}: ${summary(items).text}, nothing overlaps`);
+}
+const seam = { id: 'x', k: 'desk', x: 21, y: 21, r: 0, n: 2, w: 1.4 };
+ok(outlineEdges(hq.poly).length === hq.poly.length - 2 && spC.check(seam).length === 0, 'the seam of a ring-shaped unit is not a wall');
+ok(spC.check({ ...seam, y: 12 }).length > 0 && spC.check({ ...seam, x: 42 }).length > 0, 'the core and the facade still are');
+const bh = { sign: 'BHSOFT', ...DEMO.fixed(24000)['06.01'] };
+ok(signOf(bh) === 'BHSOFT' && !signOf({ ...bh, status: 'vacant' }) && !signOf({ ...bh, tenant: 'Đơn vị khác' }) && !signOf({ status: 'leased', tenant: 'BHSOFT' }), 'the name on the plan goes when the tenant goes');
+ok(DEMO.planOf(DEMO.floor) === 'C' && DEMO.planOf(5) === 'A' && DEMO.planOf(7) === 'A' && DEMO.planOf(12) === 'B', 'only the demo floor changed');
 
 console.log(failed ? `\n${failed} failed` : '\nAll furniture tests passed');
 process.exit(failed ? 1 : 0);

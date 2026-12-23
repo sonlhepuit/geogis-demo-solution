@@ -1,5 +1,5 @@
 // Leasing Twin: share links, broker attribution, client protection and unit holds (offline, Node).
-import { buildHash, parseHash, canShare } from '../src/lease/links.js';
+import { buildHash, parseHash, canShare, DEFAULT_BUILDING } from '../src/lease/links.js';
 import { createStore, partners, partnerById, addPartner, setPartner, phoneKey, companyKey, leadsCsv, feedRows, feedCsv } from '../src/lease/store.js';
 
 let failed = 0;
@@ -13,7 +13,7 @@ const DAY = 86400000;
 const h = buildHash({ building: 't7', unit: 'T12 VP-701', layout: '1d042s-3f.m003w-2a', name: 'Phương án A & B', ref: 'MG01', src: 'link' });
 const p = parseHash(h);
 ok(p.building === 't7' && p.unit === 'T12 VP-701' && p.layout === '1d042s-3f.m003w-2a' && p.name === 'Phương án A & B' && p.ref === 'MG01' && p.src === 'link', `link keeps building, unit, layout, name and broker: ${h}`);
-ok(parseHash('#u=12.01&src=link').unit === '12.01' && parseHash('#u=12.01&src=link').building === 'dn07', 'links sent before this version still open');
+ok(parseHash('#u=12.01&src=link').unit === '12.01' && parseHash('#u=12.01&src=link').building === DEFAULT_BUILDING && parseHash('#b=dn07&u=12.01').building === DEFAULT_BUILDING, 'links sent before this version still open');
 const set = [{ unit: '12.01', layout: '1d042s-3f' }, { unit: 'T3 VP,1~x' }];
 const ps = parseHash(buildHash({ set, ref: 'MG02' }));
 ok(ps.set.length === 2 && ps.set[0].layout === '1d042s-3f' && ps.set[1].unit === 'T3 VP,1~x' && ps.set[1].layout === null, 'proposal with several units, odd unit names survive');

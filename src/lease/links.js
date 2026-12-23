@@ -6,7 +6,8 @@
 //   src  how the visitor arrived: link | pdf
 //   v    floors whose units were split or joined (space.js encodeOps)
 //   d,o  an offer: deal id and its terms "price.free.months.start.esc.deposit"
-export const DEFAULT_BUILDING = 'dn07';
+export const DEFAULT_BUILDING = 'technosoft';
+const RENAMED = { dn07: DEFAULT_BUILDING }; // earlier id of the sample tower
 
 const enc = encodeURIComponent;
 const dec = (s) => {
@@ -40,7 +41,7 @@ export function parseHash(hash = '') {
     if (i > 0) m[part.slice(0, i)] = part.slice(i + 1);
   }
   const out = {
-    building: dec(m.b || '').slice(0, 120) || DEFAULT_BUILDING,
+    building: RENAMED[dec(m.b || '')] || dec(m.b || '').slice(0, 120) || DEFAULT_BUILDING,
     unit: dec(m.u || '').slice(0, 80) || null,
     layout: dec(m.l || '').slice(0, 6000) || null,
     name: dec(m.n || '').slice(0, 40) || null,

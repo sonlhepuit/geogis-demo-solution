@@ -5,7 +5,7 @@ import { sampleDxf, parseDxf, layerSummary, recognizePlan, analyzeUnit, sunPosit
 
 const mappingOf = (doc) => Object.fromEntries(layerSummary(doc).map((l) => [l.name, l.kind]));
 
-for (const type of ['A', 'B']) {
+for (const type of ['A', 'B', 'C']) {
   const doc = parseDxf(sampleDxf(type));
   const layers = layerSummary(doc);
   const kinds = Object.fromEntries(layers.map((l) => [l.name, l.kind]));
@@ -22,23 +22,23 @@ for (const type of ['A', 'B']) {
   assert.match(plan.scaleSource, /INSUNITS/);
   assert.equal(plan.stats.singles, 0, `type ${type}: no single-line walls expected`);
   assert.equal(plan.stats.windows, 32, `type ${type}: windows`);
-  assert.equal(plan.stats.doors, type === 'A' ? 8 : 4, `type ${type}: doors`);
+  assert.equal(plan.stats.doors, { A: 8, B: 4, C: 2 }[type], `type ${type}: doors`);
   assert.equal(plan.stats.columns, 16);
   assert.equal(plan.stats.cores, 1);
-  assert.equal(plan.stats.areas, type === 'A' ? 6 : 2);
+  assert.equal(plan.stats.areas, { A: 6, B: 2, C: 1 }[type]);
   assert.ok(plan.openings.every((o) => o.hosted), 'every opening sits on a wall');
   assert.ok(Math.abs(plan.north - 25) < 1e-6, 'north arrow read');
   assert.ok(Math.abs(plan.bbox.maxX - plan.bbox.minX - 42) < 0.01 && Math.abs(plan.bbox.maxY - plan.bbox.minY - 24) < 0.01, 'footprint 42 x 24 m');
   const ext = plan.walls.filter((w) => Math.abs(w.t - 0.3) < 0.01);
   assert.ok(ext.length > 10, 'exterior walls 30 cm');
   const names = plan.areas.map((a) => a.name).sort();
-  assert.deepEqual(names, type === 'A' ? ['01', '02', '03', '04', '05', '06'] : ['01', '02']);
+  assert.deepEqual(names, { A: ['01', '02', '03', '04', '05', '06'], B: ['01', '02'], C: ['01'] }[type]);
   const total = plan.areas.reduce((s, a) => s + a.area, 0);
   assert.ok(total > 800 && total < 1008, `leasable area ${total}`);
 
   for (const u of plan.areas) {
     const a = analyzeUnit(plan, u, { day: '2026-06-21' });
-    assert.equal(a.doors, 1, `type ${type} unit ${u.name}: one entrance (got ${a.doors})`);
+    assert.equal(a.doors, type === 'C' ? 2 : 1, `type ${type} unit ${u.name}: entrances (got ${a.doors})`);
     assert.ok(a.windows >= 3, `unit ${u.name} has windows`);
   }
   console.log(`type ${type}: ${plan.stats.walls} walls, ${plan.stats.doors} doors, ${plan.stats.windows} windows, ${plan.areas.length} units, ${total.toFixed(1)} m²`);

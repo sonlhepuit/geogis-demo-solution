@@ -71,6 +71,14 @@ export function pointInPolygon(pt, poly) {
   return inside;
 }
 
+// Edges of an outline. A unit that runs all the way round the core is one polygon with a seam, a line
+// walked once each way: that line is not a real edge, so it is left out.
+export function outlineEdges(poly) {
+  const E = poly.map((p, i) => [p, poly[(i + 1) % poly.length]]);
+  const same = (a, b) => Math.abs(a[0] - b[0]) < 0.01 && Math.abs(a[1] - b[1]) < 0.01;
+  return E.filter(([a, b]) => !E.some(([c, d]) => same(a, d) && same(b, c)));
+}
+
 // Point inside the polygon used for labels: centroid if inside, otherwise the best grid sample.
 export function labelPoint(poly) {
   const c = polygonCentroid(poly);
@@ -187,7 +195,7 @@ class DxfWriter {
 }
 
 // Sample office tower floor, 42 x 24 m, central core with a corridor ring.
-// type 'A': 6 small units, type 'B': 2 large units. Synthetic data made for this demo.
+// type 'A': 6 small units, type 'B': 2 large units, type 'C': one tenant on the whole floor. Synthetic data made for this demo.
 export function samplePlanSpec(type = 'A') {
   const W = 42;
   const H = 24;
@@ -218,8 +226,10 @@ export function samplePlanSpec(type = 'A') {
   } else {
     w([R.x0, R.y0], [R.x0, R.y1]);
     w([R.x1, R.y0], [R.x1, R.y1]);
-    w([21, ext], [21, R.y0]);
-    w([21, R.y1], [21, H - ext]);
+    if (type === 'B') {
+      w([21, ext], [21, R.y0]);
+      w([21, R.y1], [21, H - ext]);
+    }
   }
   w([R.x0, R.y0], [R.x1, R.y0]);
   w([R.x0, R.y1], [R.x1, R.y1]);
@@ -253,16 +263,20 @@ export function samplePlanSpec(type = 'A') {
   } else {
     doors.push({ block: 'DOOR_D12', p: [R.x0, 12 - dbl / 2], rot: 90 });
     doors.push({ block: 'DOOR_D12', p: [R.x1, 12 + dbl / 2], rot: -90 });
-    w([6, 18], [6, H - ext]);
-    w([ext, 18], [6, 18]);
-    doors.push({ block: 'DOOR_S09', p: [2.55, 18], rot: 0 });
-    rooms.push({ name: 'Phòng họp', p: [3.1, 21] });
-    w([36, ext], [36, 6]);
-    w([36, 6], [W - ext, 6]);
-    doors.push({ block: 'DOOR_S09', p: [36, 3.45], rot: -90 });
-    rooms.push({ name: 'P. Giám đốc', p: [39, 3] });
-    areas.push({ name: '01', poly: [[0, 0], [21, 0], [21, R.y0], [R.x0, R.y0], [R.x0, R.y1], [21, R.y1], [21, H], [0, H]] });
-    areas.push({ name: '02', poly: [[21, 0], [W, 0], [W, H], [21, H], [21, R.y1], [R.x1, R.y1], [R.x1, R.y0], [21, R.y0]] });
+    if (type === 'B') {
+      w([6, 18], [6, H - ext]);
+      w([ext, 18], [6, 18]);
+      doors.push({ block: 'DOOR_S09', p: [2.55, 18], rot: 0 });
+      rooms.push({ name: 'Phòng họp', p: [3.1, 21] });
+      w([36, ext], [36, 6]);
+      w([36, 6], [W - ext, 6]);
+      doors.push({ block: 'DOOR_S09', p: [36, 3.45], rot: -90 });
+      rooms.push({ name: 'P. Giám đốc', p: [39, 3] });
+    }
+    // whole floor: the outline runs around the corridor ring and closes on itself at x = 21
+    if (type === 'C') areas.push({ name: '01', poly: [[0, 0], [W, 0], [W, H], [21, H], [21, R.y1], [R.x1, R.y1], [R.x1, R.y0], [R.x0, R.y0], [R.x0, R.y1], [21, R.y1], [21, H], [0, H]] });
+    else areas.push({ name: '01', poly: [[0, 0], [21, 0], [21, R.y0], [R.x0, R.y0], [R.x0, R.y1], [21, R.y1], [21, H], [0, H]] });
+    if (type === 'B') areas.push({ name: '02', poly: [[21, 0], [W, 0], [W, H], [21, H], [21, R.y1], [R.x1, R.y1], [R.x1, R.y0], [21, R.y0]] });
   }
 
   // columns on an 8.4 m x 11.4 m grid, inset from the facade
