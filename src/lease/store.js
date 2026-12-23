@@ -44,20 +44,68 @@ export const LEAD_STATUS = {
   won: 'Chốt thuê',
   lost: 'Không phù hợp',
 };
-export const SOURCES = { web: 'Trang web', link: 'Link chia sẻ', embed: 'Website chủ tòa (nhúng)', brochure: 'Brochure PDF' };
+export const SOURCES = { web: 'Trang web', link: 'Link chia sẻ', embed: 'Website chủ tòa (nhúng)', brochure: 'Brochure PDF', broker: 'Link môi giới', channel: 'Kênh phân phối' };
+export const HOLD_STATUS = { pending: 'Chờ duyệt', approved: 'Đang giữ', rejected: 'Từ chối', released: 'Đã nhả', expired: 'Hết hạn', won: 'Đã chốt thuê' };
 
-export const DEFAULT_SETTINGS = { hideTenants: true, brandName: 'Ban quản lý tòa nhà (mô phỏng)', brandColor: '#2e7dd1', lang: 'vi', hotline: '1900 xxxx (mô phỏng)' };
+// ---------------------------------------------------------------- brokers and distribution channels
+// Shared by all buildings. The first ones are seeded (simulated) and known in every browser, so links
+// carrying their codes show the right contact on another machine too.
+const SEED_PARTNERS = [
+  { id: 'MG01', type: 'broker', name: 'Môi giới A (mô phỏng)', phone: '09xx xxx 101', active: true, sim: true },
+  { id: 'MG02', type: 'broker', name: 'Môi giới B (mô phỏng)', phone: '09xx xxx 202', active: true, sim: true },
+  { id: 'KENH01', type: 'channel', name: 'Sàn tin đăng X (mô phỏng)', phone: '', active: true, sim: true },
+  { id: 'KENH02', type: 'channel', name: 'Cổng thông tin KCN Y (mô phỏng)', phone: '', active: true, sim: true },
+];
+export const partners = () => load('partners', null) || SEED_PARTNERS.map((p) => ({ ...p }));
+export const partnerById = (id) => (id && partners().find((p) => p.id === id)) || null;
+export function addPartner({ type = 'broker', name, phone = '' }) {
+  const list = partners();
+  const pre = type === 'channel' ? 'KENH' : 'MG';
+  const max = Math.max(0, ...list.filter((p) => p.id.startsWith(pre)).map((p) => Number(p.id.slice(pre.length)) || 0));
+  const p = { id: `${pre}${String(max + 1).padStart(2, '0')}`, type: type === 'channel' ? 'channel' : 'broker', name: String(name).trim().slice(0, 60), phone: String(phone).trim().slice(0, 30), active: true, sim: false };
+  save('partners', [...list, p]);
+  return p;
+}
+export function setPartner(id, patch) {
+  save('partners', partners().map((p) => (p.id === id ? { ...p, ...patch } : p)));
+}
+
+// The same client registered twice must be recognised even when typed differently.
+export const phoneKey = (s) => {
+  const d = String(s || '').replace(/\D/g, '');
+  return d.length >= 9 ? d.slice(-9) : '';
+};
+export const companyKey = (s) => {
+  const t = String(s || '')
+    .toLowerCase()
+    .replace(/đ/g, 'd')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\(mo phong\)/g, ' ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/\b(cong ty|cty|tnhh|co phan|cp|mtv|mot thanh vien|company|co|ltd|jsc|doanh nghiep)\b/g, ' ')
+    .replace(/\s+/g, '');
+  return t.length >= 3 ? t : '';
+};
+
+export const DEFAULT_SETTINGS = { hideTenants: true, brandName: 'Ban quản lý tòa nhà (mô phỏng)', brandColor: '#2e7dd1', lang: 'vi', hotline: '1900 xxxx (mô phỏng)', protectDays: 60, holdDays: 7, commission: 1 };
 
 // One store per building (id is stable across reloads: sample ids or the uploaded file name).
 export function createStore(buildingId) {
   const key = `b.${buildingId}`;
-  const db = load(key, null) || { units: {}, leads: [], views: [], seeded: false };
+  const blank = () => ({ units: {}, leads: [], views: [], layouts: [], clients: [], holds: [], seeded: false, seededPartners: false });
+  let db = { ...blank(), ...(load(key, null) || {}) };
   const persist = () => save(key, db);
   const settings = () => ({ ...DEFAULT_SETTINGS, ...load('settings', {}) });
 
   const api = {
     id: buildingId,
+    key: `${NS}.${key}`,
     settings,
+    // another tab (e.g. the landlord's) changed the data
+    reload() {
+      db = { ...blank(), ...(load(key, null) || {}) };
+    },
     setSettings(patch) {
       save('settings', { ...load('settings', {}), ...patch });
     },
@@ -75,10 +123,130 @@ export function createStore(buildingId) {
       }
     },
 
+    // ---- furniture layouts saved for a unit: { id, unit, name, code, seats, text, by, ts }
+    layouts: (unit) => db.layouts.filter((l) => !unit || l.unit === unit).sort((a, b) => a.ts - b.ts),
+    saveLayout({ prefix = 'Phương án', ...l }) {
+      const old = l.id && db.layouts.find((x) => x.id === l.id);
+      if (old) Object.assign(old, l, { ts: old.ts });
+      else {
+        const used = new Set(db.layouts.filter((x) => x.unit === l.unit).map((x) => x.name));
+        const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
+        const name = l.name || letters.map((c) => `${prefix} ${c}`).find((n) => !used.has(n)) || `${prefix} ${used.size + 1}`;
+        l = { ...l, id: `P${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`, name, ts: Date.now() };
+        db.layouts.push(l);
+      }
+      persist();
+      return old || l;
+    },
+    deleteLayout(id) {
+      db.layouts = db.layouts.filter((l) => l.id !== id);
+      persist();
+    },
+
+    // ---- clients registered by brokers: first to register is protected for `protectDays`
+    clients: (partner, now = Date.now()) =>
+      db.clients
+        .filter((c) => !partner || c.partner === partner)
+        .map((c) => ({ ...c, live: c.until > now }))
+        .sort((a, b) => b.ts - a.ts),
+    protectedBy({ phone, company }, now = Date.now()) {
+      const pk = phoneKey(phone);
+      const ck = companyKey(company);
+      return db.clients.find((c) => c.until > now && ((pk && pk === phoneKey(c.phone)) || (ck && ck === companyKey(c.company)))) || null;
+    },
+    registerClient(c, now = Date.now()) {
+      const cur = api.protectedBy(c, now);
+      if (cur && cur.partner !== c.partner) return { ok: false, until: cur.until, by: cur.partner };
+      if (cur) {
+        Object.assign(cur, Object.fromEntries(Object.entries(c).filter(([, v]) => v)), { units: [...new Set([...(cur.units || []), ...(c.units || [])])] });
+        persist();
+        return { ok: true, client: cur, again: true };
+      }
+      const client = { sim: false, units: [], ...c, id: `C${now.toString(36)}${Math.floor(Math.random() * 1e4)}`, ts: now, until: now + api.settings().protectDays * DAY };
+      db.clients.push(client);
+      persist();
+      return { ok: true, client };
+    },
+
+    // ---- hold requests: a broker asks, the landlord decides; an approved hold blocks the unit until it expires
+    holds: ({ partner, unit, status } = {}) => db.holds.filter((h) => (!partner || h.partner === partner) && (!unit || h.unit === unit) && (!status || h.status === status)).sort((a, b) => b.ts - a.ts),
+    requestHold(h, now = Date.now()) {
+      if (db.holds.some((x) => x.unit === h.unit && x.partner === h.partner && ['pending', 'approved'].includes(x.status))) return { ok: false, reason: 'dup' };
+      const st = db.units[h.unit]?.status ?? h.unitStatus;
+      if (st && st !== 'vacant') return { ok: false, reason: 'busy' };
+      const { unitStatus, ...rest } = h;
+      const hold = { sim: false, ...rest, id: `H${now.toString(36)}${Math.floor(Math.random() * 1e4)}`, ts: now, status: 'pending', until: null };
+      db.holds.push(hold);
+      persist();
+      return { ok: true, hold };
+    },
+    // action: approve | reject | release | win. Returns the patch applied to the unit (or null).
+    decideHold(id, action, { unitStatus, now = Date.now() } = {}) {
+      const h = db.holds.find((x) => x.id === id);
+      if (!h) return null;
+      let patch = null;
+      if (action === 'approve') {
+        const st = db.units[h.unit]?.status ?? unitStatus;
+        if (h.status !== 'pending' || (st && st !== 'vacant')) return null;
+        h.status = 'approved';
+        h.until = now + (h.days || api.settings().holdDays) * DAY;
+        patch = { status: 'hold', heldBy: h.id };
+      } else if (action === 'reject' && h.status === 'pending') h.status = 'rejected';
+      else if (action === 'release' && h.status === 'approved') {
+        h.status = 'released';
+        patch = { status: 'vacant', heldBy: null };
+      } else if (action === 'win' && h.status === 'approved') {
+        h.status = 'won';
+        h.wonAt = now;
+        patch = { status: 'leased', heldBy: null, ready: null };
+      } else return null;
+      if (patch) api.setUnit(h.unit, patch);
+      else persist();
+      return patch;
+    },
+    // the landlord changed the status by hand: close the hold that no longer matches
+    closeHoldFor(unit, status) {
+      const h = db.holds.find((x) => x.unit === unit && x.status === 'approved');
+      if (!h || status === 'hold') return;
+      h.status = status === 'leased' ? 'won' : 'released';
+      persist();
+    },
+    // holds past their date free the unit again
+    sweep(now = Date.now()) {
+      let n = 0;
+      for (const h of db.holds) {
+        if (h.status !== 'approved' || h.until > now) continue;
+        h.status = 'expired';
+        n++;
+        if (db.units[h.unit]?.heldBy === h.id) db.units[h.unit] = { ...db.units[h.unit], status: 'vacant', heldBy: null, updated: now };
+      }
+      if (n) persist();
+      return n;
+    },
+    partnerReport(days = 30, now = Date.now()) {
+      const from = now - days * DAY;
+      const m = new Map(partners().map((p) => [p.id, { partner: p, views: 0, leads: 0, clients: 0, pending: 0, held: 0, won: 0 }]));
+      db.views.forEach((v) => v.ts >= from && m.get(v.partner) && m.get(v.partner).views++);
+      db.leads.forEach((l) => l.ts >= from && m.get(l.partner) && m.get(l.partner).leads++);
+      db.clients.forEach((c) => c.until > now && m.get(c.partner) && m.get(c.partner).clients++);
+      db.holds.forEach((h) => {
+        const r = m.get(h.partner);
+        if (!r) return;
+        if (h.status === 'pending') r.pending++;
+        if (h.status === 'approved') r.held++;
+        if (h.status === 'won') r.won++;
+      });
+      return [...m.values()];
+    },
+
     // ---- leads (tenant requests)
     leads: () => db.leads.slice().sort((a, b) => b.ts - a.ts),
     addLead(lead) {
       const l = { id: `L${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`, ts: Date.now(), status: lead.date ? 'visit' : 'new', sim: false, ...lead };
+      // whose client is it? An earlier registration wins over the link the visitor used today.
+      const cur = api.protectedBy(l);
+      if (cur && cur.partner !== l.partner) l.protectedBy = cur.partner;
+      else if (partnerById(l.partner)?.type === 'broker') api.registerClient({ partner: l.partner, company: l.company, name: l.name, phone: l.phone, people: l.people, need: l.need, units: [l.unit], source: 'link' });
       db.leads.push(l);
       persist();
       return l;
@@ -90,8 +258,8 @@ export function createStore(buildingId) {
     },
 
     // ---- views (who looked at which unit, for how long)
-    trackView(unit, source = 'web') {
-      db.views.push({ ts: Date.now(), unit, source, secs: 0, sim: false });
+    trackView(unit, source = 'web', partner = null) {
+      db.views.push({ ts: Date.now(), unit, source, secs: 0, sim: false, ...(partner ? { partner } : {}) });
       if (db.views.length > 20000) db.views.splice(0, db.views.length - 20000);
       persist();
       return db.views.length - 1;
@@ -148,7 +316,7 @@ export function createStore(buildingId) {
 
     // ---- simulated history so the dashboard is not empty on first open
     seed(units, { days = 30, now = Date.now() } = {}) {
-      if (db.seeded) return false;
+      if (db.seeded) return api.seedPartners(units, now);
       const r = rng(hash(buildingId));
       const list = [...units.values()];
       const weight = list.map((u) => (u.status === 'vacant' ? 3 : u.status === 'hold' ? 2 : 0.4) * (0.6 + r()));
@@ -165,7 +333,7 @@ export function createStore(buildingId) {
         const n = Math.round((dow === 0 || dow === 6 ? 8 : 22) * (0.6 + r() * 0.8) * (1 + (days - d) / days));
         for (let k = 0; k < n; k++) db.views.push({ ts: day0 + (8 + r() * 12) * 3600000, unit: pick().id, source: srcs[Math.floor(r() * srcs.length)], secs: Math.round(20 + r() * r() * 400), sim: true });
       }
-      const needs = ['20–30 người, 1 phòng họp', 'Văn phòng đại diện 10 người', '45 người, cần pantry', '60 người, 2 phòng họp', 'Chi nhánh 25 người'];
+      const needs = ['cần 1 phòng họp', 'văn phòng đại diện', 'cần pantry', 'cần 2 phòng họp', 'mở chi nhánh'];
       const statuses = ['new', 'new', 'called', 'called', 'visit', 'visit', 'nego', 'won', 'lost'];
       const nLeads = 10 + Math.floor(r() * 6);
       for (let i = 0; i < nLeads; i++) {
@@ -187,18 +355,47 @@ export function createStore(buildingId) {
       }
       db.seeded = true;
       persist();
+      api.seedPartners(units, now);
+      return true;
+    },
+    // partner activity on top of the simulated history (also for data seeded by an earlier version)
+    seedPartners(units, now = Date.now()) {
+      if (db.seededPartners) return false;
+      db.seededPartners = true;
+      if (db.views.some((v) => v.sim)) {
+        const r = rng(hash(`${buildingId}/partners`));
+        const assign = (x) => {
+          if (!x.sim) return;
+          if (x.source === 'link' && r() < 0.6) Object.assign(x, { source: 'broker', partner: r() < 0.62 ? 'MG01' : 'MG02' });
+          else if (x.source === 'embed' && r() < 0.4) Object.assign(x, { source: 'channel', partner: r() < 0.7 ? 'KENH01' : 'KENH02' });
+        };
+        db.views.forEach(assign);
+        db.leads.forEach(assign);
+        const pd = api.settings().protectDays * DAY;
+        for (const l of db.leads)
+          if (l.sim && l.source === 'broker') db.clients.push({ id: `C${l.id}`, partner: l.partner, company: l.company, name: l.name, phone: l.phone, people: l.people, need: l.need, units: [l.unit], ts: l.ts, until: l.ts + pd, source: 'link', sim: true });
+        const list = [...units.values()];
+        const held = list.find((u) => u.status === 'hold' && !db.units[u.id]);
+        const free = list.filter((u) => u.status === 'vacant' && !db.units[u.id]);
+        if (held) {
+          const h = { id: 'HS1', partner: 'MG01', unit: held.id, client: 'Doanh nghiệp DN-31 (mô phỏng)', people: 24, days: 7, note: '', ts: now - 3 * DAY, status: 'approved', until: now + 4 * DAY, sim: true };
+          db.holds.push(h);
+          db.units[held.id] = { status: 'hold', heldBy: h.id, updated: now };
+        }
+        if (free.length) db.holds.push({ id: 'HS2', partner: 'MG02', unit: free[Math.floor(r() * free.length)].id, client: 'Doanh nghiệp DN-47 (mô phỏng)', people: 18, days: 5, note: 'Khách xem thực tế lần 2 vào cuối tuần', ts: now - 6 * 3600000, status: 'pending', until: null, sim: true });
+      }
+      persist();
       return true;
     },
     clearSim() {
       db.views = db.views.filter((v) => !v.sim);
       db.leads = db.leads.filter((l) => !l.sim);
+      db.clients = db.clients.filter((c) => !c.sim);
+      db.holds = db.holds.filter((h) => !h.sim);
       persist();
     },
     reset() {
-      db.units = {};
-      db.leads = [];
-      db.views = [];
-      db.seeded = false;
+      db = blank();
       persist();
     },
   };
@@ -212,10 +409,27 @@ function startOfDay(ts) {
 }
 
 export function leadsCsv(leads) {
-  const head = ['Thời gian', 'Ô', 'Họ tên', 'Công ty', 'Điện thoại', 'Email', 'Số người', 'Nhu cầu', 'Ngày muốn xem', 'Nguồn', 'Trạng thái', 'Mô phỏng'];
-  const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const head = ['Thời gian', 'Ô', 'Họ tên', 'Công ty', 'Điện thoại', 'Email', 'Số người', 'Nhu cầu', 'Ngày muốn xem', 'Nguồn', 'Mã môi giới / kênh', 'Khách đang được bảo vệ cho', 'Phương án nội thất', 'Trạng thái', 'Mô phỏng'];
+  const q = csvCell;
   const rows = leads.map((l) =>
-    [new Date(l.ts).toLocaleString('vi-VN'), l.unit, l.name, l.company, l.phone, l.email, l.people, l.need, l.date, SOURCES[l.source] || l.source, LEAD_STATUS[l.status] || l.status, l.sim ? 'có' : ''].map(q).join(','),
+    [new Date(l.ts).toLocaleString('vi-VN'), l.unit, l.name, l.company, l.phone, l.email, l.people, l.need, l.date, SOURCES[l.source] || l.source, l.partner, l.protectedBy, l.layoutText, LEAD_STATUS[l.status] || l.status, l.sim ? 'có' : ''].map(q).join(','),
   );
   return `﻿${[head.map(q).join(','), ...rows].join('\r\n')}`;
+}
+
+// Text typed by strangers ends up in Excel: neutralise cells that would be read as formulas.
+function csvCell(v) {
+  const t = String(v ?? '');
+  return `"${(/^[=+\-@\t\r]/.test(t) ? `'${t}` : t).replace(/"/g, '""')}"`;
+}
+
+// Availability list a listing site can import: only units still on offer, never tenant names.
+export function feedRows(units, linkFor) {
+  return [...units]
+    .filter((u) => u.status === 'vacant')
+    .map((u) => ({ id: u.id, floor: u.floor, area_m2: Math.round(u.area * 10) / 10, price_vnd_m2_month: u.price, available_from: u.ready || '', url: linkFor(u) }));
+}
+export function feedCsv(rows) {
+  const head = ['id', 'floor', 'area_m2', 'price_vnd_m2_month', 'available_from', 'url'];
+  return `\ufeff${[head.join(','), ...rows.map((r) => head.map((k) => csvCell(r[k])).join(','))].join('\r\n')}`;
 }

@@ -14,7 +14,7 @@ const JPEG = Uint8Array.from(Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/4gHYSUNDX1
 const bytes = pdfFromJpegs(
   [
     { jpeg: JPEG, wPx: 8, hPx: 8 },
-    { jpeg: JPEG, wPx: 1240, hPx: 1754 },
+    { jpeg: JPEG, wPx: 1240, hPx: 1754, links: [{ x: 124, y: 1579, w: 620, h: 100, url: 'https://example.test/?brand=A%23B#u=12.01&n=PA (1) ô&src=pdf' }] },
   ],
   { title: 'Ô VP-701 · Tầng 7 (mô phỏng)' },
 );
@@ -44,6 +44,10 @@ for (let i = 1; i <= pdf.numPages; i++) {
   const ops = await page.getOperatorList();
   ok(ops.fnArray.includes(OPS.paintImageXObject), `page ${i} paints its image`);
 }
+const [link] = await (await pdf.getPage(2)).getAnnotations();
+ok(link?.url === 'https://example.test/?brand=A%23B#u=12.01&n=PA%20%281%29%20%C3%B4&src=pdf', `the brochure link is clickable and keeps its encoding (${link?.url})`);
+ok(link && Math.abs(link.rect[0] - 59.5) < 1 && Math.abs(link.rect[3] - 84) < 1, `the clickable area sits on the link (${link?.rect.map((v) => v.toFixed(0))})`);
+ok((await (await pdf.getPage(1)).getAnnotations()).length === 0, 'no stray link on page 1');
 const meta = await pdf.getMetadata();
 ok(meta.info?.Title === 'Ô VP-701 · Tầng 7 (mô phỏng)', `Unicode title survives (${meta.info?.Title})`);
 

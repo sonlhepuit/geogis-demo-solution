@@ -44,6 +44,12 @@ const M = {
   roomFrame: new THREE.MeshStandardMaterial({ color: 0x46505c, roughness: 0.5, metalness: 0.5 }),
   meetFloor: new THREE.MeshStandardMaterial({ color: 0x8fb3d9, roughness: 0.9 }),
   pantryFloor: new THREE.MeshStandardMaterial({ color: 0xe8c48a, roughness: 0.9 }),
+  officeFloor: new THREE.MeshStandardMaterial({ color: 0xb9a98f, roughness: 0.9 }),
+  rug: new THREE.MeshStandardMaterial({ color: 0xc7d3c4, roughness: 1 }),
+  sofa: new THREE.MeshStandardMaterial({ color: 0x4d7c8a, roughness: 0.85 }),
+  accent: new THREE.MeshStandardMaterial({ color: 0x2e7dd1, roughness: 0.5 }),
+  cabinet: new THREE.MeshStandardMaterial({ color: 0xd9dee5, roughness: 0.6 }),
+  leaf: new THREE.MeshStandardMaterial({ color: 0x4f8a4a, roughness: 0.9, flatShading: true }),
   meetTable: new THREE.MeshStandardMaterial({ color: 0x6b4f3a, roughness: 0.5 }),
   realRoad: new THREE.MeshStandardMaterial({ color: 0xa3a9b2, roughness: 1 }),
 };
@@ -356,7 +362,9 @@ export class LeaseScene {
     const crown = new THREE.Mesh(this.footprintGeom(building.plans[top.key], top.elev + top.h, 1.4, 0.15), M.podium);
     const plant = new THREE.Mesh(this.footprintGeom(building.plans[top.key], top.elev + top.h + 1.4, 2.6, -6), M.core);
     crown.castShadow = plant.castShadow = true;
-    root.add(crown, plant);
+    this.roof = new THREE.Group();
+    this.roof.add(crown, plant);
+    root.add(this.roof);
     for (const [key, plan] of Object.entries(building.plans)) this.detail.set(key, this.buildDetail(plan));
     this.height = top.elev + top.h + 4;
     this.applyNight();
@@ -541,6 +549,21 @@ export class LeaseScene {
         g.visible = true;
       }
     }
+    // the roof leaves with the upper floors, otherwise it hides the open floor from above
+    const roof = this.roof;
+    if (roof && Number.isFinite(n) && !roof.userData.lifted) {
+      roof.userData.lifted = true;
+      moves.push((k) => {
+        roof.position.y = ease(k) * 80;
+        roof.visible = k < 0.6;
+      });
+    } else if (roof && !Number.isFinite(n) && roof.userData.lifted) {
+      roof.userData.lifted = false;
+      moves.push((k) => {
+        roof.position.y = (1 - ease(k)) * 80;
+        roof.visible = k > 0.4;
+      });
+    }
     if (moves.length) this.animate('floors', 950, (k) => moves.forEach((f) => f(k)));
   }
 
@@ -644,38 +667,88 @@ export class LeaseScene {
 
   clearExtras() {
     for (const c of [...this.extras.children]) {
-      c.geometry?.dispose();
-      if (c.material?.map) c.material.map.dispose();
-      c.element?.remove();
+      c.traverse((o) => {
+        o.geometry?.dispose();
+        o.element?.remove();
+        if (o.material?.map) o.material.map.dispose();
+      });
       this.extras.remove(c);
     }
-    this.desks = null;
-    this.rooms = null;
+    this.furniture = null;
+    this.moving = null;
+    this.marks = null;
     this.sunLayer = null;
   }
 
-  // desk pairs from fitOut(): two desks, two chairs, two screens per pair
+  dropExtra(name) {
+    const g = this[name];
+    if (!g) return;
+    g.traverse((o) => {
+      o.geometry?.dispose();
+      o.element?.remove();
+      if (o.isInstancedMesh) o.dispose();
+      if (name === 'marks') o.material?.dispose();
+    });
+    this.extras.remove(g);
+    this[name] = null;
+  }
+
+  // furniture of the selected unit: { pairs, rooms, props } from fitOut(), fitForNeed() or the furniture editor
   setDesks(fit) {
-    if (this.desks) {
-      this.desks.forEach((m) => {
-        m.geometry.dispose();
-        this.extras.remove(m);
-      });
-      this.desks = null;
+    this.dropExtra('furniture');
+    if (!this.current || !fit) return;
+    this.furniture = this.buildFurniture(fit, this.current);
+    this.extras.add(this.furniture);
+  }
+
+  // the block being dragged is a group of its own, so moving it does not rebuild the rest
+  setMoving(fit) {
+    this.dropExtra('moving');
+    if (!this.current || !fit) return;
+    this.moving = this.buildFurniture(fit, this.current);
+    this.extras.add(this.moving);
+  }
+  shiftMoving(dx, dy) {
+    this.moving?.position.set(dx, 0, -dy);
+  }
+
+  // outlines on the floor: [{ rect, h, color, fill }]
+  setMarks(list) {
+    this.dropExtra('marks');
+    if (!this.current || !list?.length) return;
+    const g = new THREE.Group();
+    const y = this.current.elev + 0.3;
+    for (const m of list) {
+      const [x0, y0, x1, y1] = m.rect;
+      const [cx, cz] = this.to3((x0 + x1) / 2, (y0 + y1) / 2);
+      const h = m.h || 0.05;
+      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(x1 - x0, h, y1 - y0)), new THREE.LineBasicMaterial({ color: m.color, depthTest: false, transparent: true }));
+      edges.position.set(cx, y + h / 2 + 0.05, cz);
+      edges.renderOrder = 9;
+      g.add(edges);
+      if (m.fill) {
+        const f = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, y1 - y0), new THREE.MeshBasicMaterial({ color: m.color, transparent: true, opacity: m.fill, depthWrite: false, depthTest: false }));
+        f.rotation.x = -Math.PI / 2;
+        f.position.set(cx, y + 0.1, cz);
+        f.renderOrder = 8;
+        g.add(f);
+      }
     }
-    if (this.rooms) {
-      this.rooms.forEach((o) => {
-        o.geometry?.dispose();
-        o.element?.remove();
-        this.extras.remove(o);
-      });
-      this.rooms = null;
-    }
-    const f = this.current;
-    if (!f || !fit) return;
-    if (fit.rooms?.length) this.setRooms(fit.rooms, f);
-    if (!fit.pairs?.length) return;
-    const n = fit.pairs.length * 2;
+    this.marks = g;
+    this.extras.add(g);
+  }
+
+  buildFurniture(fit, f) {
+    const g = new THREE.Group();
+    if (fit.pairs?.length) this.addDesks(g, fit.pairs, f);
+    for (const r of fit.rooms || []) this.addRoom(g, r, f);
+    for (const r of fit.props || []) this.addProp(g, r, f);
+    return g;
+  }
+
+  // two desks, two chairs, two screens per facing pair
+  addDesks(g, pairs, f) {
+    const n = pairs.length * 2;
     const top = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.04, 0.7), M.desk, n);
     const leg = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.7, 0.04), M.desk, n);
     const seat = new THREE.InstancedMesh(new THREE.BoxGeometry(0.5, 0.08, 0.5), M.chair, n);
@@ -685,7 +758,7 @@ export class LeaseScene {
     const m4 = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     let k = 0;
-    for (const p of fit.pairs) {
+    for (const p of pairs) {
       for (const side of [1, -1]) {
         // plan offsets across the bench (perpendicular to its axis)
         const off = (d) => (p.horiz ? [p.c[0], p.c[1] + side * d] : [p.c[0] + side * d, p.c[1]]);
@@ -704,69 +777,146 @@ export class LeaseScene {
         k++;
       }
     }
-    this.desks = [top, leg, seat, back, scr];
-    for (const m of this.desks) {
+    for (const m of [top, leg, seat, back, scr]) {
       m.castShadow = true;
       m.receiveShadow = true;
+      m.frustumCulled = false;
       m.instanceMatrix.needsUpdate = true;
-      this.extras.add(m);
+      g.add(m);
     }
   }
 
-  // glass meeting rooms and a pantry from fitForNeed()
-  setRooms(rooms, f) {
+  // glass rooms: meeting rooms of any size, office, pantry, phone booth
+  addRoom(g, r, f) {
     const base = f.elev + 0.3;
-    const objs = [];
-    const H = 2.7;
-    for (const r of rooms) {
-      const [x0, y0, x1, y1] = r.rect;
-      const [cx, cz] = this.to3((x0 + x1) / 2, (y0 + y1) / 2);
-      const W = x1 - x0;
-      const D = y1 - y0;
-      const floor = new THREE.Mesh(new THREE.BoxGeometry(W - 0.1, 0.03, D - 0.1), r.kind === 'meeting' ? M.meetFloor : M.pantryFloor);
-      floor.position.set(cx, base + 0.02, cz);
-      floor.receiveShadow = true;
-      objs.push(floor);
-      // glass partitions with a slim frame on top; the side facing the open office gets a door gap
-      for (const [px, pz, w, d] of [[cx, cz - D / 2, W, 0.05], [cx, cz + D / 2, W, 0.05], [cx - W / 2, cz, 0.05, D], [cx + W / 2, cz, 0.05, D]]) {
-        const g = new THREE.Mesh(new THREE.BoxGeometry(w, H, d), M.roomGlass);
-        g.position.set(px, base + H / 2, pz);
-        g.renderOrder = 4;
-        const top = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, 0.06, d + 0.04), M.roomFrame);
-        top.position.set(px, base + H, pz);
-        objs.push(g, top);
-      }
-      if (r.kind === 'meeting') {
-        const long = W >= D;
-        const tbl = new THREE.Mesh(new THREE.BoxGeometry(long ? W - 1.6 : 1.0, 0.05, long ? 1.0 : D - 1.6), M.meetTable);
-        tbl.position.set(cx, base + 0.74, cz);
-        tbl.castShadow = true;
-        objs.push(tbl);
-        const nSide = Math.max(2, Math.floor(((long ? W : D) - 1.6) / 0.7));
-        for (let i = 0; i < nSide; i++)
-          for (const side of [-1, 1]) {
-            const t = -((long ? W : D) - 1.6) / 2 + 0.35 + (i * ((long ? W : D) - 2.3)) / Math.max(1, nSide - 1);
-            const ch = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.45, 0.45), M.chair);
-            ch.position.set(cx + (long ? t : side * 0.85), base + 0.25, cz + (long ? side * 0.85 : t));
-            objs.push(ch);
-          }
-      } else {
-        const counter = new THREE.Mesh(new THREE.BoxGeometry(W >= D ? W - 0.4 : 0.6, 0.9, W >= D ? 0.6 : D - 0.4), M.desk);
-        counter.position.set(W >= D ? cx : cx - W / 2 + 0.4, base + 0.45, W >= D ? cz - D / 2 + 0.4 : cz);
-        counter.castShadow = true;
-        const table = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.05, 20), M.meetTable);
-        table.position.set(cx + (W >= D ? 0 : 0.4), base + 0.74, cz + (W >= D ? 0.4 : 0));
-        objs.push(counter, table);
-      }
-      const el = document.createElement('div');
-      el.className = `room-label ${r.kind}`;
-      el.textContent = r.label || (r.kind === 'meeting' ? `Họp ${r.cap}` : 'Pantry');
-      const lab = new CSS2DObject(el);
-      lab.position.set(cx, base + H + 0.4, cz);
-      objs.push(lab);
+    const [x0, y0, x1, y1] = r.rect;
+    const [cx, cz] = this.to3((x0 + x1) / 2, (y0 + y1) / 2);
+    const W = x1 - x0;
+    const D = y1 - y0;
+    const H = r.kind === 'phone' ? 2.3 : 2.7;
+    const box = (w, h, d, mat, x, y, z) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.position.set(cx + x, base + y, cz + z);
+      m.castShadow = true;
+      g.add(m);
+      return m;
+    };
+    const meet = ['meeting', 'huddle', 'board'].includes(r.kind);
+    const fl = box(W - 0.1, 0.03, D - 0.1, meet ? M.meetFloor : r.kind === 'pantry' ? M.pantryFloor : M.officeFloor, 0, 0.02, 0);
+    fl.castShadow = false;
+    fl.receiveShadow = true;
+    // glass partitions with a slim frame on top
+    for (const [px, pz, w, d] of [[0, -D / 2, W, 0.05], [0, D / 2, W, 0.05], [-W / 2, 0, 0.05, D], [W / 2, 0, 0.05, D]]) {
+      const gl = box(w, H, d, M.roomGlass, px, H / 2, pz);
+      gl.castShadow = false;
+      gl.renderOrder = 4;
+      box(w + 0.04, 0.06, d + 0.04, M.roomFrame, px, H, pz).castShadow = false;
     }
-    objs.forEach((o) => this.extras.add(o));
-    this.rooms = objs;
+    const long = W >= D;
+    // place along the long side (a) and across it (b)
+    const at = (a, b) => (long ? [a, b] : [b, a]);
+    const LS = Math.max(W, D);
+    if (meet) {
+      const tl = LS - (r.kind === 'huddle' ? 1.3 : 1.6);
+      const tw = r.kind === 'board' ? 1.3 : r.kind === 'huddle' ? 0.8 : 1.0;
+      const [tx, tz] = long ? [tl, tw] : [tw, tl];
+      box(tx, 0.05, tz, M.meetTable, 0, 0.74, 0);
+      const nSide = Math.max(1, Math.round((r.cap || 8) / 2) - (r.kind === 'huddle' ? 0 : 1));
+      for (let i = 0; i < nSide; i++)
+        for (const side of [-1, 1]) {
+          const a = nSide === 1 ? 0 : -tl / 2 + 0.35 + (i * (tl - 0.7)) / (nSide - 1);
+          const [x, z] = at(a, side * (tw / 2 + 0.35));
+          box(0.45, 0.45, 0.45, M.chair, x, 0.25, z);
+        }
+      if (r.kind !== 'huddle')
+        for (const e of [-1, 1]) {
+          const [x, z] = at(e * (tl / 2 + 0.35), 0);
+          box(0.45, 0.45, 0.45, M.chair, x, 0.25, z);
+        }
+    } else if (r.kind === 'pantry') {
+      box(long ? W - 0.4 : 0.6, 0.9, long ? 0.6 : D - 0.4, M.desk, long ? 0 : -W / 2 + 0.4, 0.45, long ? -D / 2 + 0.4 : 0);
+      const table = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.05, 20), M.meetTable);
+      table.position.set(cx + (long ? 0 : 0.4), base + 0.74, cz + (long ? 0.4 : 0));
+      g.add(table);
+    } else if (r.kind === 'office') {
+      const [dx, dz] = long ? [0.8, 1.8] : [1.8, 0.8];
+      const [x, z] = at(-0.35, 0);
+      box(dx, 0.05, dz, M.meetTable, x, 0.74, z);
+      const [sx, sz] = at(-1.1, 0);
+      box(0.55, 0.6, 0.55, M.chair, sx, 0.32, sz);
+      for (const side of [-0.45, 0.45]) {
+        const [gx, gz] = at(0.55, side);
+        box(0.45, 0.45, 0.45, M.chair, gx, 0.25, gz);
+      }
+      const [kx, kz] = at(-LS / 2 + 0.25, 0);
+      box(long ? 0.35 : 1.8, 1.1, long ? 1.8 : 0.35, M.cabinet, kx, 0.55, kz);
+    } else if (r.kind === 'phone') {
+      box(0.9, 0.05, 0.4, M.desk, 0, 1.0, -0.3);
+      box(0.4, 0.55, 0.4, M.chair, 0, 0.28, 0.2);
+    }
+    const el = document.createElement('div');
+    el.className = `room-label ${r.kind}`;
+    el.textContent = r.label || (r.kind === 'meeting' ? `Họp ${r.cap}` : 'Pantry');
+    const lab = new CSS2DObject(el);
+    lab.position.set(cx, base + H + 0.4, cz);
+    g.add(lab);
+  }
+
+  // open furniture; local +y of the plan is the front, turned by quarter turns
+  addProp(g, r, f) {
+    const [x0, y0, x1, y1] = r.rect;
+    const [cx, cz] = this.to3((x0 + x1) / 2, (y0 + y1) / 2);
+    const o = new THREE.Group();
+    o.position.set(cx, f.elev + 0.3, cz);
+    o.rotation.y = ((r.r || 0) * Math.PI) / 2;
+    const box = (w, h, d, mat, x, y, front) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.position.set(x, y, -front);
+      m.castShadow = m.receiveShadow = true;
+      o.add(m);
+      return m;
+    };
+    const plant = (x, front, y = 0) => {
+      box(0.28, 0.35, 0.28, M.cabinet, x, y + 0.18, front);
+      const l = new THREE.Mesh(new THREE.IcosahedronGeometry(0.32, 0), M.leaf);
+      l.position.set(x, y + 0.65, -front);
+      l.castShadow = true;
+      o.add(l);
+    };
+    if (r.kind === 'reception') {
+      box(2.3, 1.08, 0.12, M.accent, 0, 0.54, 0.62);
+      box(2.3, 0.05, 0.4, M.desk, 0, 1.1, 0.55);
+      box(2.2, 0.05, 0.6, M.desk, 0, 0.74, 0.25);
+      box(0.56, 0.34, 0.03, M.screen, 0.3, 0.96, 0.35);
+      box(0.5, 0.5, 0.5, M.chair, 0, 0.28, -0.45);
+      plant(-1.0, -0.6);
+    } else if (r.kind === 'sofa') {
+      box(2.7, 0.02, 2.3, M.rug, 0, 0.02, 0).castShadow = false;
+      box(2.1, 0.42, 0.85, M.sofa, 0, 0.22, -0.7);
+      box(2.1, 0.4, 0.2, M.sofa, 0, 0.6, -1.02);
+      box(1.1, 0.06, 0.6, M.meetTable, 0, 0.4, 0.15);
+      box(0.7, 0.42, 0.6, M.sofa, -0.65, 0.22, 0.8);
+      box(0.7, 0.42, 0.6, M.sofa, 0.65, 0.22, 0.8);
+    } else if (r.kind === 'cabinet') {
+      for (const x of [-0.8, 0, 0.8]) box(0.78, 1.15, 0.44, M.cabinet, x, 0.58, 0);
+      plant(-0.8, 0, 1.15);
+      plant(0.8, 0, 1.15);
+    }
+    g.add(o);
+  }
+
+  // look almost straight down on one unit: for arranging furniture (`low`, `top` = shares of the view covered by toolbars)
+  planView(unit, { low = 0.3, top = 0, ms = 900 } = {}) {
+    const f = this.current;
+    if (!f) return;
+    const xs = unit.poly.map((p) => p[0]);
+    const ys = unit.poly.map((p) => p[1]);
+    const [w, h] = [Math.max(...xs) - Math.min(...xs) + 2, Math.max(...ys) - Math.min(...ys) + 2];
+    const [x, z] = this.to3((Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2);
+    const t = Math.tan((this.camera.fov * RAD) / 2);
+    const dist = Math.max(h / (2 * t * Math.max(0.25, 1 - low - top)), w / (2 * t * this.camera.aspect)) * 1.06 + 3;
+    const dz = dist * t * (low - top);
+    this.flyTo(new THREE.Vector3(x, f.elev + 0.3, z + dz), new THREE.Vector3(x, f.elev + 0.3 + dist * 0.96, z + dz + dist * 0.28), ms);
   }
 
   // sun map from sunMap(): coloured texture laid on the floor
@@ -945,19 +1095,81 @@ export class LeaseScene {
       const h2 = ray.intersectObjects(shells(), false)[0];
       return h2 ? { floor: h2.object.userData.floor } : null;
     };
+    // furniture editor: this.furnish = { boxes(), onDown(id, p), onMove(p), onUp(), onEmpty() }
+    const plane = new THREE.Plane();
+    const box = new THREE.Box3();
+    const hitP = new THREE.Vector3();
+    const aim = (e) => {
+      const r = el.getBoundingClientRect();
+      ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+      ray.setFromCamera(ndc, this.camera);
+    };
+    this.planPoint = (e, y = 0) => {
+      aim(e);
+      plane.set(new THREE.Vector3(0, 1, 0), -(this.current.elev + 0.3 + y));
+      return ray.ray.intersectPlane(plane, hitP) ? [hitP.x + this.origin[0], this.origin[1] - hitP.z] : null;
+    };
+    const pickBox = (e) => {
+      aim(e);
+      let best = null;
+      const y0 = this.current.elev + 0.3;
+      for (const b of this.furnish.boxes()) {
+        const [ax, az] = this.to3(b.rect[0], b.rect[1]);
+        const [bx, bz] = this.to3(b.rect[2], b.rect[3]);
+        box.min.set(Math.min(ax, bx), y0, Math.min(az, bz));
+        box.max.set(Math.max(ax, bx), y0 + b.h, Math.max(az, bz));
+        if (!ray.ray.intersectBox(box, hitP)) continue;
+        const d = hitP.distanceTo(ray.ray.origin);
+        if (!best || d < best.d) best = { d, id: b.id, y: hitP.y - y0 };
+      }
+      return best;
+    };
+    // capture phase: a press on a block must not start turning the camera
+    this.container.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (!this.furnish || this.drag || e.button || e.target !== el) return;
+        const hit = pickBox(e);
+        if (!hit) return;
+        e.stopPropagation();
+        this.drag = { pid: e.pointerId, y: hit.y };
+        this.furnish.onDown(hit.id, this.planPoint(e, hit.y));
+      },
+      true,
+    );
+    window.addEventListener('pointermove', (e) => {
+      if (!this.drag || e.pointerId !== this.drag.pid || !this.furnish) return;
+      const p = this.planPoint(e, this.drag.y);
+      if (p) this.furnish.onMove(p);
+    });
+    const end = (e) => {
+      if (!this.drag || e.pointerId !== this.drag.pid) return;
+      this.drag = null;
+      this.furnish?.onUp();
+    };
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+
     el.addEventListener('pointerdown', (e) => {
       down = [e.clientX, e.clientY];
       this.onInteract();
     });
     el.addEventListener('wheel', () => this.onInteract(), { passive: true });
     el.addEventListener('pointerup', (e) => {
-      if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;
+      const click = !this.drag && down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) <= 5;
+      down = null;
+      if (!click) return;
+      if (this.furnish) return this.furnish.onEmpty();
       const p = pick(e);
       if (p?.unit) this.onPickUnit(p.unit);
       else if (p?.floor) this.onPickFloor(p.floor);
     });
     el.addEventListener('pointermove', (e) => {
       if (e.buttons) return;
+      if (this.furnish) {
+        el.style.cursor = pickBox(e) ? 'grab' : '';
+        return;
+      }
       const p = this.mode === 'building' ? pick(e) : null;
       const f = p?.floor ?? null;
       if (f === hover) return;

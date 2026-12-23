@@ -4,13 +4,33 @@ import './lease.css';
 import { mountChrome, packagePanelHTML, wireTabs, toast, downloadBlob, esc, fmt, lockedButton } from '../shared/layout.js';
 import { sampleDxf, parseDxf, layerSummary, recognizePlan, analyzeUnit, compass8, KINDS, SITE, fitOut, fitForNeed, leaseCost, COST, sunMap, sunStats, DENSITY } from './plan.js';
 import { LeaseScene, STATUS } from './scene.js';
-import { createStore, LEAD_STATUS, SOURCES, leadsCsv } from './store.js';
+import { createStore, LEAD_STATUS, SOURCES, leadsCsv, partnerById } from './store.js';
+import { createSpace, decodeLayout, encodeLayout, itemsFromFit, layoutSvg, summary, sunAtDesks, toFit } from './furnish-core.js';
+import { buildHash, parseHash, cleanRef, canShare } from './links.js';
+import { createPartnerUI } from './broker.js';
 import { loadContext } from './osm.js';
 
 // ---------------------------------------------------------------- page mode
 // ?embed=1&lang=en&brand=Name&color=%23hex : white-label viewer for the landlord's own website
 const params = new URLSearchParams(location.search);
 const EMBED = params.has('embed');
+const ARRIVAL = parseHash(location.hash);
+const session = {
+  get(k) {
+    try {
+      return sessionStorage.getItem(`leasetwin.${k}`);
+    } catch {
+      return null;
+    }
+  },
+  set(k, v) {
+    try {
+      sessionStorage.setItem(`leasetwin.${k}`, v);
+    } catch {
+      /* storage blocked: the choice lasts until the page is closed */
+    }
+  },
+};
 mountChrome({ active: 'lease' });
 const $ = (id) => document.getElementById(id);
 const showTabRaw = wireTabs(document.querySelector('.side'));
@@ -66,8 +86,16 @@ const state = {
   ctx: new Map(), // building id -> { buildings, roads } from OSM
   ctxStatus: new Map(), // building id -> 'loading' | 'ok' | 'fail'
   view: null, // { index, t0 } of the unit view being timed
-  arrival: (location.hash.match(/src=(\w+)/) || [])[1] || null,
+  arrival: ARRIVAL.src,
+  // who is looking: owner (landlord) | broker | tenant. A shared link or an embed opens as a tenant.
+  role: EMBED || ARRIVAL.src || ARRIVAL.ref ? 'tenant' : session.get('role') || 'owner',
+  me: session.get('me') || 'MG01', // partner played in the broker role
+  ref: ARRIVAL.ref || cleanRef(params.get('ref')), // partner whose link brought the visitor
+  custom: new Map(), // unit id -> { id?, name, items } furniture layout in use instead of the automatic one
+  shortlist: [], // broker's proposal being prepared: [{ unit }]
+  proposal: null, // proposal received through a link: [{ unit, layout }]
 };
+let furnish = null; // open furniture editor
 
 const fitCache = new Map();
 const sunCache = new Map();
@@ -80,9 +108,12 @@ const clearCaches = () => {
 const ctxNow = () => state.ctx.get(state.bid) || null;
 const floorOf = (n) => state.building.floors.find((f) => f.n === n);
 const needKey = () => JSON.stringify([state.need.people, state.need.meeting, state.need.pantry, state.need.density]);
-const getFit = (u, { need = state.needOn } = {}) => {
+const customFit = (items) => toFit(items, { lang: state.lang, need: state.needOn ? state.need : null });
+const getFit = (u, { need } = {}) => {
+  if (need === undefined && state.custom.has(u.id)) return customFit(state.custom.get(u.id).items);
+  need ??= state.needOn;
   const k = `${state.bid}|${u.key}|${u.label}|${need ? needKey() : state.density}`;
-  if (!fitCache.has(k)) fitCache.set(k, need ? fitForNeed(state.building.plans[u.key], u, state.need) : fitOut(state.building.plans[u.key], u, state.density));
+  if (!fitCache.has(k)) fitCache.set(k, need ? fitForNeed(state.building.plans[u.key], u, state.need) : { rooms: [], ...fitOut(state.building.plans[u.key], u, state.density) });
   return fitCache.get(k);
 };
 // sun map per floor when real neighbours are known (their shade depends on height), else per plan type
@@ -180,11 +211,18 @@ const registry = [
 ];
 
 function setBuilding(b, id) {
+  furnish?.close();
   flushView();
+  if (state.bid !== id) {
+    state.shortlist = [];
+    state.proposal = null;
+  }
   state.bid = id;
+  state.custom.clear();
   state.store = createStore(id);
-  state.store.applyTo(b.units);
   state.store.seed(b.units);
+  state.store.sweep();
+  state.store.applyTo(b.units);
   state.building = b;
   state.units = b.units;
   state.floor = null;
@@ -265,6 +303,7 @@ function updateSiteLine() {
 
 // ---------------------------------------------------------------- navigation
 function goBuilding() {
+  furnish?.close();
   state.floor = null;
   state.overlay = false;
   scene.showBuilding();
@@ -275,6 +314,7 @@ function goBuilding() {
 }
 
 function goFloor(n, { fly = true } = {}) {
+  furnish?.close();
   state.floor = n;
   state.overlay = false;
   const units = floorUnits(n);
@@ -293,7 +333,7 @@ function refreshExtras() {
   if (state.floor == null || !scene.current) return;
   scene.setSunMap(state.sunMapOn ? getSunMap(state.floor) : null);
   const u = state.unit && state.units.get(state.unit);
-  scene.setDesks(u && u.floor === state.floor && state.showDesks ? getFit(u) : null);
+  if (!furnish) scene.setDesks(u && u.floor === state.floor && state.showDesks ? getFit(u) : null);
   $('sun-legend').hidden = !state.sunMapOn;
 }
 
@@ -303,9 +343,20 @@ function flushView() {
   state.store.addDwell(state.view.index, Math.round((Date.now() - state.view.t0) / 1000));
   state.view = null;
 }
+// Only visitors count: the landlord's and brokers' own clicks would spoil the figures.
+const activeRef = () => (partnerById(state.ref)?.active === false ? null : state.ref);
+function visitSource() {
+  const p = partnerById(activeRef());
+  if (p) return p.type === 'channel' ? 'channel' : 'broker';
+  return EMBED ? 'embed' : state.arrival === 'link' ? 'link' : state.arrival === 'pdf' ? 'brochure' : 'web';
+}
+function startView(id) {
+  if (state.role !== 'tenant') return;
+  state.view = { index: state.store.trackView(id, visitSource(), partnerById(activeRef()) ? activeRef() : null), t0: Date.now() };
+}
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) flushView();
-  else if (state.unit && state.store) state.view = { index: state.store.trackView(state.unit, EMBED ? 'embed' : 'web'), t0: Date.now() };
+  else if (state.unit && state.store && !state.view) startView(state.unit);
 });
 window.addEventListener('pagehide', flushView);
 
@@ -313,19 +364,165 @@ function selectUnit(id, { tab = true, fly = false } = {}) {
   const u = state.units.get(id);
   if (!u) return;
   if (state.unit !== id) {
+    furnish?.close();
     flushView();
-    const src = EMBED ? 'embed' : state.arrival === 'link' ? 'link' : state.arrival === 'pdf' ? 'brochure' : 'web';
+    startView(id);
     state.arrival = null;
-    state.view = { index: state.store.trackView(id, src), t0: Date.now() };
   }
   state.unit = id;
   if (state.floor !== u.floor) goFloor(u.floor);
   else scene.setTiles(scene.current, floorUnits(u.floor), id);
   refreshExtras();
   if (fly !== null) scene.focusUnit(u);
-  history.replaceState(null, '', `#u=${encodeURIComponent(id)}`);
+  setHash();
   renderAll();
   if (tab) showTab('unit');
+}
+
+// keep the address bar pointing at what is open (and at the broker who sent the visitor)
+function setHash() {
+  const u = state.units.get(state.unit);
+  const h = buildHash({ building: state.bid, unit: u?.id, ref: state.role === 'tenant' ? state.ref : null, ...(u ? linkFields(u, state.custom.get(u.id)) : {}) });
+  history.replaceState(null, '', h || location.pathname + location.search);
+}
+
+// ---------------------------------------------------------------- furniture layouts and share links
+const layoutFields = (u, lay) => (lay ? { layout: encodeLayout(lay.items, u), layoutName: lay.name, layoutText: summary(lay.items, 'vi').text } : {});
+const linkFields = (u, lay) => (lay ? { layout: encodeLayout(lay.items, u), name: lay.name } : {});
+const fitFor = (u, code) => {
+  const items = code && decodeLayout(code, u);
+  return items ? customFit(items) : getFit(u, { need: state.needOn });
+};
+// links made by a broker carry the broker's code; a tenant passing a link on keeps the code it came with
+const myRef = () => (state.role === 'broker' ? state.me : state.role === 'tenant' ? state.ref : null);
+function linkFor({ unit, layout, name, set, ref = myRef(), src = 'link' } = {}) {
+  return `${location.origin}${location.pathname}${EMBED ? location.search : ''}${buildHash({ building: state.bid, unit, layout, name, set, ref, src })}`;
+}
+async function copyText(text, msg) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(msg, 'ok');
+  } catch {
+    toast(text, 'info', 8000);
+  }
+}
+const copyUnitLink = (u, lay) => {
+  if (!canShare(state.bid)) return toast(L('Tòa này dựng từ bản vẽ tải lên, chỉ có trên trình duyệt này nên chưa gửi link được. Bản có máy chủ thì gửi được.', 'This building comes from an uploaded drawing and exists only in this browser, so it cannot be shared by link yet.'), 'warn', 6000);
+  return copyText(linkFor({ unit: u.id, ...linkFields(u, lay) }), lay ? L(`Đã sao chép link kèm ${lay.name || 'phương án'}.`, 'Link with this layout copied.') : L('Đã sao chép link tới ô này.', 'Link copied.'));
+};
+
+function openUnit(id, code = null, name = null) {
+  const u = state.units.get(id);
+  if (!u) return toast(L('Không tìm thấy ô này trong tòa nhà.', 'This unit does not exist in the building.'), 'warn');
+  const items = code && decodeLayout(code, u);
+  if (items?.length) state.custom.set(id, { name: name || L('Phương án được gửi', 'Shared layout'), items });
+  selectUnit(id, { fly: true });
+}
+
+async function openFurniture() {
+  const u = state.units.get(state.unit);
+  if (!u || furnish) return;
+  const { openFurnish } = await import('./furnish.js');
+  if (furnish || state.unit !== u.id) return;
+  if (state.floor !== u.floor) goFloor(u.floor);
+  state.showDesks = true;
+  if (state.sunMapOn) {
+    state.sunMapOn = false;
+    refreshExtras();
+    renderToolbar();
+  }
+  const plan = state.building.plans[u.key];
+  const prev = state.custom.get(u.id) || null;
+  const items = prev ? prev.items : createSpace(plan, u).fromFit(getFit(u));
+  furnish = openFurnish({
+    scene,
+    host: document.querySelector('.stage'),
+    plan,
+    unit: u,
+    items,
+    lang: state.lang,
+    need: state.needOn ? state.need : null,
+    density: state.density,
+    notify: (t, k) => toast(t, k, 4200),
+    onChange(list) {
+      state.custom.set(u.id, { ...(prev || {}), name: prev?.name || L('Phương án nháp', 'Draft layout'), items: list, dirty: true });
+      renderUnit();
+    },
+    onSave(list, conflicts) {
+      const f = layoutFields(u, { items: list });
+      // saving over someone else's layout (opened from a link) creates a new one
+      const l = state.store.saveLayout({ id: prev?.id, unit: u.id, name: prev?.id ? prev.name : undefined, prefix: L('Phương án', 'Option'), code: f.layout, text: f.layoutText, seats: toFit(list).seats, conflicts, by: state.role, partner: state.role === 'broker' ? state.me : state.ref || undefined });
+      state.custom.set(u.id, { id: l.id, name: l.name, items: list });
+      toast(L(`Đã lưu ${l.name}. Có thể gửi link, so sánh hoặc đính vào yêu cầu đặt lịch.`, `${l.name} saved. You can share, compare or attach it to a request.`), 'ok', 4500);
+    },
+    onClose(reason) {
+      furnish = null;
+      if (reason === 'cancel') prev ? state.custom.set(u.id, prev) : state.custom.delete(u.id);
+      if (state.unit === u.id && state.floor === u.floor) {
+        refreshExtras();
+        if (reason !== 'keep') scene.focusUnit(u);
+      }
+      setHash();
+      renderUnit();
+    },
+  });
+}
+
+function useLayout(u, l) {
+  furnish?.close();
+  if (!l) state.custom.delete(u.id);
+  else {
+    const items = decodeLayout(l.code, u);
+    if (items) state.custom.set(u.id, { id: l.id, name: l.name, items });
+  }
+  refreshExtras();
+  setHash();
+  renderUnit();
+}
+
+// side by side: automatic layout, saved ones and the one being viewed
+function openCompare(u) {
+  const plan = state.building.plans[u.key];
+  const cur = state.custom.get(u.id);
+  const auto = getFit(u, { need: state.needOn });
+  const map = getSunMap(u.floor);
+  const rows = [{ name: state.needOn ? L('Máy xếp theo nhu cầu', 'Automatic, your brief') : L(`Máy xếp (${DENSITY[state.density].label.toLowerCase()})`, 'Automatic'), fit: auto, l: null }];
+  for (const l of state.store.layouts(u.id).slice(-4)) rows.push({ name: l.name, fit: fitFor(u, l.code), l });
+  if (cur && !cur.id) rows.push({ name: cur.name, fit: getFit(u), draft: true });
+  const best = Math.max(...rows.map((r) => r.fit.seats));
+  const dlg = document.createElement('dialog');
+  dlg.className = 'contact-dialog cmp-dialog';
+  dlg.innerHTML = `<div class="contact-form"><div class="dialog-head"><div><h3>${L('So sánh phương án ô', 'Compare layouts:')} ${esc(u.id)}</h3><p class="muted small">${fmt(u.area)} m² · ${L('nắng tính cho ngày', 'sun on')} ${esc(state.day.split('-').reverse().join('/'))}</p></div><button type="button" class="icon-btn" data-close aria-label="${L('Đóng', 'Close')}">✕</button></div>
+    <div class="cmp-grid">${rows
+      .map((r, i) => {
+        const f = r.fit;
+        const sun = sunAtDesks(map, f);
+        const c = f.seats ? leaseCost(u, { people: f.seats }) : null;
+        const meets = f.meets ?? f.rooms.filter((x) => x.kind === 'meeting').length;
+        const active = r.l ? cur?.id === r.l.id : r.draft ? true : !cur;
+        return `<div class="cmp-item${active ? ' on' : ''}"><b>${esc(r.name)}</b>${layoutSvg(plan, u, f)}
+          <table class="kv"><tr><td>${L('Chỗ ngồi', 'Seats')}</td><td><b>${f.seats}</b>${f.seats === best && rows.length > 1 ? ' 🏆' : ''}</td></tr>
+          <tr><td>m²/${L('người', 'person')}</td><td>${f.seats ? fmt(u.area / f.seats, 1) : '–'}</td></tr>
+          <tr><td>${L('Phòng họp', 'Meeting rooms')}</td><td>${meets}${f.meetSeats ? ` (${f.meetSeats} ${L('chỗ', 'seats')})` : ''}</td></tr>
+          <tr><td>Pantry</td><td>${f.rooms.some((x) => x.kind === 'pantry') ? L('Có', 'Yes') : L('Không', 'No')}</td></tr>
+          <tr><td>${L('Nắng tại bàn', 'Sun at desks')}</td><td>${sun ? `${fmt(sun.avg, 1)} h${sun.hot ? ` · ${fmt(sun.hot * 100)}% > 2 h` : ''}` : '–'}</td></tr>
+          <tr><td>${L('Chi phí / người', 'Cost / person')}</td><td>${c ? money(c.perPerson) : '–'}</td></tr></table>
+          <div class="row gap-s wrap">${active ? `<span class="small muted">${L('Đang xem', 'In use')}</span>` : `<button class="btn btn-ghost btn-sm" data-use="${i}">${L('Dùng', 'Use')}</button>`}${r.l ? `<button class="btn btn-ghost btn-sm" data-link="${i}">🔗 Link</button>` : ''}</div></div>`;
+      })
+      .join('')}</div></div>`;
+  document.body.append(dlg);
+  dlg.addEventListener('close', () => dlg.remove());
+  dlg.addEventListener('click', (e) => {
+    if (e.target === dlg || e.target.closest('[data-close]')) return dlg.close();
+    const use = e.target.closest('[data-use]')?.dataset.use;
+    const lk = e.target.closest('[data-link]')?.dataset.link;
+    if (use != null) {
+      dlg.close();
+      useLayout(u, rows[use].l);
+    }
+    if (lk != null) copyUnitLink(u, { name: rows[lk].name, items: decodeLayout(rows[lk].l.code, u) });
+  });
+  dlg.showModal();
 }
 
 const floorUnits = (n) => [...state.units.values()].filter((u) => u.floor === n);
@@ -367,15 +564,89 @@ const currentPlan = () => state.building.plans[scene.current?.key ?? state.planK
 // ---------------------------------------------------------------- panels
 let activeTab = 'overview';
 function showTab(id) {
+  if (!tabAllowed(id)) id = 'overview';
   activeTab = id;
   showTabRaw(id);
   if (id === 'admin') renderAdmin();
+  if (id === 'broker') renderBroker();
 }
 document.querySelector('.tabs').addEventListener('click', (e) => {
   const t = e.target.closest('[data-tab]')?.dataset.tab;
   if (!t) return;
   activeTab = t;
   if (t === 'admin') renderAdmin();
+  if (t === 'broker') renderBroker();
+});
+
+// ---------------------------------------------------------------- roles (simulated: the real product has logins)
+const ROLE_TABS = { owner: ['overview', 'unit', 'pipe', 'admin', 'pkg'], broker: ['overview', 'unit', 'broker', 'pkg'], tenant: ['overview', 'unit', 'pkg'] };
+const tabAllowed = (id) => ROLE_TABS[state.role].includes(id);
+function applyRole() {
+  document.body.dataset.role = state.role;
+  document.querySelectorAll('.side .tabs [data-tab]').forEach((b) => (b.hidden = !tabAllowed(b.dataset.tab)));
+  document.querySelectorAll('#role [data-role]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.role === state.role)));
+}
+function setRole(role) {
+  if (!ROLE_TABS[role] || role === state.role) return;
+  furnish?.close();
+  flushView();
+  state.role = role;
+  session.set('role', role);
+  applyRole();
+  if (role === 'tenant' && state.unit) startView(state.unit);
+  setHash();
+  renderAll();
+  showTab(role === 'broker' ? 'broker' : role === 'owner' ? 'admin' : state.unit ? 'unit' : 'overview');
+}
+$('role').addEventListener('click', (e) => {
+  const r = e.target.closest('[data-role]')?.dataset.role;
+  if (r) setRole(r);
+});
+const ui = createPartnerUI({
+  state,
+  L: (vi, en) => L(vi, en),
+  money: (v) => money(v),
+  linkFor,
+  layoutFields,
+  fitFor,
+  copy: copyText,
+  openUnit,
+  embedCode: (ref) => embedCode(ref),
+  setMe(id) {
+    state.me = id;
+    state.shortlist = [];
+    session.set('me', id);
+    renderAll();
+  },
+  unitChanged(id, patch) {
+    const u = state.units.get(id);
+    if (!u) return;
+    Object.assign(u, patch);
+    clearCaches();
+    if (state.floor === u.floor && !furnish) scene.setTiles(scene.current, floorUnits(u.floor), state.unit);
+  },
+  refresh: () => renderAll(),
+});
+function renderBroker() {
+  if (state.store) ui.renderBroker($('p-broker'));
+}
+
+// Two windows side by side (tenant and landlord) stay in step: localStorage tells the other tabs.
+window.addEventListener('storage', (e) => {
+  if (!state.store || (e.key && !e.key.startsWith('leasetwin.'))) return;
+  if (e.key === null || e.key === state.store.key) {
+    const before = [state.store.leads().length, state.store.holds({ status: 'pending' }).length];
+    state.store.reload();
+    state.store.applyTo(state.units);
+    if (state.role === 'owner') {
+      if (state.store.leads().length > before[0]) toast(`Có khách mới: ô ${state.store.leads()[0].unit}.`, 'info', 5000);
+      if (state.store.holds({ status: 'pending' }).length > before[1]) toast(`Có yêu cầu giữ chỗ mới: ô ${state.store.holds({ status: 'pending' })[0].unit}.`, 'info', 5000);
+    }
+    clearCaches();
+    if (state.floor != null && !furnish) scene.setTiles(scene.current, floorUnits(state.floor), state.unit);
+  }
+  // do not redraw under someone who is typing
+  if (!document.querySelector('dialog[open]') && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) renderAll();
 });
 
 function renderAll() {
@@ -384,6 +655,7 @@ function renderAll() {
   renderUnit();
   renderPipeline();
   if (activeTab === 'admin') renderAdmin();
+  if (activeTab === 'broker') renderBroker();
 }
 
 function renderToolbar() {
@@ -429,6 +701,7 @@ function renderOverview() {
   const podium = state.building.floors.find((f) => f.podium);
   const N = state.need;
   $('p-overview').innerHTML = `
+    ${ui.contactCard()}${ui.proposalCard()}
     <div class="block kpis">
       <div class="kpi"><b>${fmt(s.total)} m²</b><span>${L('Diện tích cho thuê (ước tính)', 'Leasable area (estimate)')}</span></div>
       <div class="kpi"><b style="color:var(--ok)">${fmt(s.vacA)} m²</b><span>${L('Còn trống', 'Vacant')} · ${s.vac.length} ${L('ô', 'units')}</span></div>
@@ -575,6 +848,8 @@ function renderUnit() {
   if (a.shadedHours >= 1) tips.push(L(`Nhà lân cận che khoảng ${fmt(a.shadedHours, 1)} giờ nắng trong ngày này.`, `Neighbouring buildings block about ${fmt(a.shadedHours, 1)} h of sun on this day.`));
   const needTxt = `${state.need.people} ${L('người', 'people')}${state.need.meeting ? `, ${state.need.meeting} ${L('phòng họp', 'meeting room(s)')}` : ''}${state.need.pantry ? ', pantry' : ''}`;
   const showTenant = u.status === 'leased' && u.tenant && !settings.hideTenants && !EMBED;
+  const lay = state.custom.get(u.id);
+  const saved = state.store.layouts(u.id);
   host.innerHTML = `
     <div class="block row between"><div><h3 style="margin:0">${L('Ô', 'Unit')} ${esc(u.id)}</h3><span class="small muted">${L('Tầng', 'Floor')} ${u.floor} · ${L('mặt bằng kiểu', 'plan type')} ${esc(u.key)}</span></div><span class="pill st-pill st-${u.status}">${stLabel(u.status)}</span></div>
     <table class="kv block">
@@ -587,18 +862,28 @@ function renderUnit() {
       <tr><td>${L('Nắng ngày', 'Sun on')} ${esc(state.day.split('-').reverse().join('/'))}</td><td>${sunTotal ? L(`Có nắng vào ô: sáng ${fmt(a.sunHours.morning, 1)} h · chiều ${fmt(a.sunHours.afternoon, 1)} h`, `Direct sun: morning ${fmt(a.sunHours.morning, 1)} h · afternoon ${fmt(a.sunHours.afternoon, 1)} h`) : L('Không có nắng trực tiếp', 'No direct sun')}<br><span class="small muted">${sm.litShare ? L(`${fmt(sm.litShare * 100)}% sàn có lúc được nắng chiếu, trung bình ${fmt(sm.avg, 1)} h/chỗ`, `${fmt(sm.litShare * 100)}% of the floor gets some sun, ${fmt(sm.avg, 1)} h on average`) : L('Sàn không có nắng chiếu tới', 'No sun reaches the floor')} · ${ctx ? L('đã tính bóng nhà lân cận (OSM)', 'incl. shade from neighbours (OSM)') : L('chưa tính nhà xung quanh', 'neighbours not included')}</span></td></tr>
       <tr><td>${L('Bàn giao', 'Available')}</td><td>${u.ready ? `${L('Từ', 'From')} ${esc(u.ready)}` : L('Đang có khách thuê', 'Currently leased')}${showTenant ? `<br><span class="small muted">${L('Khách thuê', 'Tenant')}: ${esc(u.tenant)}</span>` : ''}</td></tr>
     </table>
+    ${ui.contactCard()}${state.role === 'broker' ? ui.unitCard(u) : ''}
     <div class="block card-s fit-card">
       <div class="row between wrap gap-s"><b>🪑 ${L('Bố trí thử', 'Test fit')}</b>
         <div class="seg" id="dens">${Object.entries(DENSITY)
-          .map(([k, d]) => `<button data-dens="${k}" aria-pressed="${!state.needOn && k === state.density}">${L(d.label, { airy: 'Spacious', std: 'Standard', dense: 'Dense' }[k])}</button>`)
-          .join('')}<button data-dens="need" aria-pressed="${state.needOn}">${L('Theo nhu cầu', 'Your brief')}</button></div></div>
+          .map(([k, d]) => `<button data-dens="${k}" aria-pressed="${!lay && !state.needOn && k === state.density}">${L(d.label, { airy: 'Spacious', std: 'Standard', dense: 'Dense' }[k])}</button>`)
+          .join('')}<button data-dens="need" aria-pressed="${!lay && state.needOn}">${L('Theo nhu cầu', 'Your brief')}</button></div></div>
       <div class="fit-num"><b>${fit.seats}</b><span>${L('chỗ ngồi', 'workstations')}<br>${fit.seats ? `${fmt(u.area / fit.seats, 1)} m²/${L('người', 'person')}` : ''}</span>${
         state.needOn
-          ? `<span class="fit-need ${fit.fits ? 'ok' : 'bad'}">${fit.fits ? L('Đáp ứng', 'Fits') : L('Chưa đủ', 'Short')}: ${esc(needTxt)}${fit.rooms.length ? `<br>${fit.rooms.map((r) => (r.kind === 'meeting' ? L(`Phòng họp ${r.cap} chỗ`, `Meeting room (${r.cap})`) : 'Pantry')).join(' · ')}` : ''}</span>`
+          ? `<span class="fit-need ${fit.fits ? 'ok' : 'bad'}">${fit.fits ? L('Đáp ứng', 'Fits') : L('Chưa đủ', 'Short')}: ${esc(needTxt)}</span>`
           : ''
       }</div>
-      <label class="small chk"><input type="checkbox" id="show-desks" ${state.showDesks ? 'checked' : ''}> ${L('Hiện bàn ghế trên 3D', 'Show furniture in 3D')}</label>
-      <p class="small muted" style="margin:6px 0 0">${state.needOn ? L(`Theo nhu cầu đã nhập ở tab Tòa nhà (${esc(needTxt)}). Phòng họp và pantry đặt phía trong, chừa mặt kính cho chỗ ngồi.`, `From the brief on the Building tab (${esc(needTxt)}). Rooms go on the inner side, keeping the glass for desks.`) : L(`Bàn đôi đối diện ${fmt(DENSITY[state.density].along, 1)} × 0,7 m, lối đi ${fmt(DENSITY[state.density].aisle, 1)} m, chừa cửa, cột, lõi và mặt kính. Phương án sơ bộ để ước sức chứa.`, `Facing desk pairs ${fmt(DENSITY[state.density].along, 1)} × 0.7 m, ${fmt(DENSITY[state.density].aisle, 1)} m aisles, clear of doors, columns, core and glazing. Indicative only.`)}</p>
+      ${fit.rooms.length || fit.props?.length ? `<p class="small" style="margin:0 0 6px">${[...fit.rooms, ...(fit.props || [])].map((r) => esc(r.label || (r.kind === 'meeting' ? L(`Phòng họp ${r.cap} chỗ`, `Meeting room (${r.cap})`) : 'Pantry'))).join(' · ')}</p>` : ''}
+      <div class="row gap-s wrap">
+        <button class="btn btn-primary btn-sm" id="btn-furnish" ${furnish ? 'disabled' : ''}>✏️ ${lay ? L('Sửa bố trí này', 'Edit this layout') : L('Tự sắp xếp nội thất', 'Arrange it yourself')}</button>
+        ${saved.length || lay ? `<button class="btn btn-ghost btn-sm" id="btn-compare">⚖ ${L('So sánh', 'Compare')} (${saved.length + 1 + (lay && !lay.id ? 1 : 0)})</button>` : ''}
+        <label class="small chk"><input type="checkbox" id="show-desks" ${state.showDesks ? 'checked' : ''}> ${L('Hiện trên 3D', 'Show in 3D')}</label>
+      </div>
+      ${lay && !lay.id && !furnish ? `<div class="lay-draft small"><span>${L('Đang xem', 'Viewing')}: <b>${esc(lay.name)}</b> (${L('chưa lưu', 'not saved')})</span><button class="btn btn-ghost btn-sm" id="lay-save">💾 ${L('Lưu', 'Save')}</button></div>` : ''}
+      ${saved.length ? `<div class="lay-list">${saved
+        .map((l) => `<span class="lay-chip${lay?.id === l.id ? ' on' : ''}"><button data-lay="${esc(l.id)}">${esc(l.name)} · ${l.seats} ${L('chỗ', 'seats')}</button><button data-lay-del="${esc(l.id)}" aria-label="${L('Xóa', 'Delete')} ${esc(l.name)}" title="${L('Xóa', 'Delete')}">✕</button></span>`)
+        .join('')}</div>` : ''}
+      <p class="small muted" style="margin:6px 0 0">${lay ? L('Phương án riêng của khách hoặc môi giới, không đổi mặt bằng gốc của chủ tòa. Chỉ để tham khảo, chưa phải thiết kế thi công hay hồ sơ PCCC.', 'A private layout; the building plan itself is unchanged. Indicative only, not a construction or fire-safety design.') : state.needOn ? L(`Theo nhu cầu đã nhập ở tab Tòa nhà (${esc(needTxt)}). Phòng họp và pantry đặt phía trong, chừa mặt kính cho chỗ ngồi.`, `From the brief on the Building tab (${esc(needTxt)}). Rooms go on the inner side, keeping the glass for desks.`) : L(`Bàn đôi đối diện ${fmt(DENSITY[state.density].along, 1)} × 0,7 m, lối đi ${fmt(DENSITY[state.density].aisle, 1)} m, chừa cửa, cột, lõi và mặt kính. Phương án sơ bộ để ước sức chứa.`, `Facing desk pairs ${fmt(DENSITY[state.density].along, 1)} × 0.7 m, ${fmt(DENSITY[state.density].aisle, 1)} m aisles, clear of doors, columns, core and glazing. Indicative only.`)}</p>
     </div>
     <div class="block card-s">
       <div class="row between"><b>💰 ${L('Chi phí ước tính / tháng', 'Estimated monthly cost')}</b><span class="small muted">${people} ${L('người', 'people')}</span></div>
@@ -613,13 +898,13 @@ function renderUnit() {
     <div class="block row gap-s wrap">
       <button class="btn btn-primary btn-sm" id="btn-lead">📅 ${L('Đặt lịch xem / nhận báo giá', 'Book a viewing / get a quote')}</button>
       <button class="btn btn-ghost btn-sm" id="btn-inside">👁 ${L('Nhìn từ trong ô', 'Inside view')}</button>
-      <button class="btn btn-ghost btn-sm" id="btn-link">🔗 ${L('Sao chép link ô', 'Copy link')}</button>
+      <button class="btn btn-ghost btn-sm" id="btn-link">🔗 ${lay ? L('Gửi link kèm bố trí', 'Copy link with layout') : L('Sao chép link ô', 'Copy link')}</button>
       <button class="btn btn-ghost btn-sm" id="btn-pdf">📄 Brochure PDF</button>
       <button class="btn btn-ghost btn-sm" id="btn-share">🖼 ${L('Ảnh chia sẻ Zalo/Facebook', 'Share image')}</button>
       ${u.tour ? `<a class="btn btn-ghost btn-sm" href="${esc(u.tour)}" target="_blank" rel="noopener">🔭 ${L('Tour 360° thực tế', '360° tour')}</a>` : ''}
     </div>
-    ${EMBED ? '' : '<div class="block locked-stack" id="unit-locked"><h3 class="small muted" style="margin:14px 0 4px">CÓ TRONG PoC / TRIỂN KHAI</h3></div>'}`;
-  if (!EMBED)
+    ${state.role === 'tenant' ? '' : '<div class="block locked-stack" id="unit-locked"><h3 class="small muted" style="margin:14px 0 4px">CÓ TRONG PoC / TRIỂN KHAI</h3></div>'}`;
+  if (state.role !== 'tenant')
     $('unit-locked').append(
       lockedButton('Phương án fit-out chi tiết, xuất DWG cho nhà thầu', { solution: 'lease' }),
       lockedButton('Quét LiDAR / ảnh 360° thực tế từng ô (tích hợp Matterport, Panoee)', { solution: 'lease' }),
@@ -634,27 +919,43 @@ function renderUnit() {
   $('dens').onclick = (e) => {
     const k = e.target.closest('[data-dens]')?.dataset.dens;
     if (!k) return;
+    furnish?.close();
+    state.custom.delete(u.id);
     if (k === 'need') state.needOn = true;
     else {
       state.needOn = false;
       state.density = k;
     }
     refreshExtras();
+    setHash();
     renderUnit();
   };
   $('show-desks').onchange = (e) => {
     state.showDesks = e.target.checked;
     refreshExtras();
   };
-  $('btn-link').onclick = async () => {
-    const url = `${location.origin}${location.pathname}${location.search}#u=${encodeURIComponent(u.id)}&src=link`;
-    try {
-      await navigator.clipboard.writeText(url);
-      toast(L('Đã sao chép link tới ô này.', 'Link copied.'), 'ok');
-    } catch {
-      toast(url, 'info', 6000);
+  $('btn-link').onclick = () => copyUnitLink(u, state.custom.get(u.id));
+  $('btn-furnish').onclick = openFurniture;
+  $('btn-compare')?.addEventListener('click', () => {
+    furnish?.close();
+    openCompare(u);
+  });
+  $('lay-save')?.addEventListener('click', () => {
+    const f = layoutFields(u, lay);
+    const l = state.store.saveLayout({ unit: u.id, code: f.layout, text: f.layoutText, seats: fit.seats, by: state.role, partner: state.role === 'broker' ? state.me : state.ref || undefined });
+    useLayout(u, l);
+    toast(L(`Đã lưu ${l.name}.`, `${l.name} saved.`), 'ok');
+  });
+  host.querySelector('.lay-list')?.addEventListener('click', (e) => {
+    const del = e.target.closest('[data-lay-del]')?.dataset.layDel;
+    const use = e.target.closest('[data-lay]')?.dataset.lay;
+    if (use) useLayout(u, saved.find((l) => l.id === use));
+    if (del) {
+      state.store.deleteLayout(del);
+      if (state.custom.get(u.id)?.id === del) useLayout(u, null);
+      else renderUnit();
     }
-  };
+  });
   $('btn-lead').onclick = () => openLeadForm(u);
   $('btn-pdf').onclick = () => makeBrochure(u, 'pdf');
   $('btn-share').onclick = () => makeBrochure(u, 'image');
@@ -665,6 +966,7 @@ function openLeadForm(u) {
   const dlg = document.createElement('dialog');
   dlg.className = 'contact-dialog lead-dialog';
   const people = state.needOn ? state.need.people : '';
+  const lay = state.custom.get(u.id);
   dlg.innerHTML = `
     <form class="contact-form">
       <div class="dialog-head">
@@ -681,7 +983,8 @@ function openLeadForm(u) {
         <label>${L('Ngày muốn xem', 'Preferred date')}<input name="date" type="date" min="${todayIso()}"></label>
       </div>
       <label>${L('Nhu cầu khác', 'Notes')}<textarea name="need" rows="3" placeholder="${L('Phòng họp, thời gian dọn vào, ngân sách…', 'Meeting rooms, move-in date, budget…')}"></textarea></label>
-      <p class="muted small">${L('Bản demo: yêu cầu được lưu ngay trên trình duyệt này để mô phỏng việc gửi cho đội cho thuê (xem ở tab Quản trị). Bản thật gửi email / Zalo OA và lưu vào máy chủ của tòa nhà.', 'Demo: the request is stored in this browser to simulate delivery to the leasing team (see the Admin tab). The real product sends e-mail / Zalo OA and stores it on the building’s server.')}</p>
+      ${lay ? `<label class="chk lay-attach"><input type="checkbox" name="lay" checked><span>${L('Gửi kèm bố trí', 'Attach layout')} <b>${esc(lay.name)}</b> (${getFit(u).seats} ${L('chỗ', 'seats')})</span></label>` : ''}
+      <p class="muted small">${L('Bản demo: yêu cầu được lưu ngay trên trình duyệt này để mô phỏng việc gửi cho đội cho thuê (xem ở vai Chủ tòa). Bản thật gửi email / Zalo OA và lưu vào máy chủ của tòa nhà.', 'Demo: the request is stored in this browser to simulate delivery to the leasing team (see the landlord role). The real product sends e-mail / Zalo OA and stores it on the building’s server.')}</p>
       <div class="row gap-s end">
         <button type="button" class="btn btn-ghost" data-close>${L('Để sau', 'Later')}</button>
         <button type="submit" class="btn btn-primary">${L('Gửi yêu cầu', 'Send request')}</button>
@@ -697,10 +1000,23 @@ function openLeadForm(u) {
   dlg.querySelector('form').addEventListener('submit', (e) => {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.target));
-    state.store.addLead({ unit: u.id, name: f.name, company: f.company, phone: f.phone, email: f.email, people: Number(f.people) || null, date: f.date, need: f.need || (state.needOn ? `${state.need.people} người, ${state.need.meeting} phòng họp${state.need.pantry ? ', pantry' : ''}` : ''), source: EMBED ? 'embed' : 'web' });
+    const src = visitSource();
+    state.store.addLead({
+      unit: u.id,
+      name: f.name,
+      company: f.company,
+      phone: f.phone,
+      email: f.email,
+      people: Number(f.people) || null,
+      date: f.date,
+      need: f.need || (state.needOn ? `${state.need.people} người, ${state.need.meeting} phòng họp${state.need.pantry ? ', pantry' : ''}` : ''),
+      source: src,
+      ...(partnerById(activeRef()) ? { partner: activeRef() } : {}),
+      ...(f.lay && lay ? layoutFields(u, lay) : {}),
+    });
     close();
-    toast(L('Đã gửi yêu cầu tới đội cho thuê (mô phỏng). Chủ tòa thấy ngay ở tab Quản trị.', 'Request sent to the leasing team (simulated).'), 'ok', 4500);
-    if (activeTab === 'admin') renderAdmin();
+    toast(L('Đã gửi yêu cầu tới đội cho thuê (mô phỏng). Chuyển sang vai Chủ tòa để xem.', 'Request sent to the leasing team (simulated).'), 'ok', 4500);
+    renderAll();
   });
   dlg.showModal();
 }
@@ -713,9 +1029,11 @@ async function makeBrochure(u, kind) {
     const settings = state.store.settings();
     const people = state.needOn ? state.need.people : getFit(u).seats || Math.round(u.area / 8);
     const { c, rows } = costRows(u, people);
+    const p = partnerById(state.role === 'broker' ? state.me : activeRef());
+    const contact = p?.type === 'broker' ? p : null;
     const data = {
       lang: state.lang,
-      brand: { name: EMBED && params.get('brand') ? params.get('brand') : settings.brandName, color: EMBED && params.get('color') ? params.get('color') : settings.brandColor, hotline: settings.hotline },
+      brand: { name: EMBED && params.get('brand') ? params.get('brand') : settings.brandName, color: EMBED && params.get('color') ? params.get('color') : settings.brandColor, hotline: contact ? [contact.name, contact.phone].filter(Boolean).join(' · ') : settings.hotline },
       building: { name: state.building.name },
       unit: u,
       plan: state.building.plans[u.key],
@@ -724,7 +1042,8 @@ async function makeBrochure(u, kind) {
       fit: getFit(u),
       cost: { rows, total: c.total },
       snapshot: scene.snapshot(),
-      link: `${location.origin}${location.pathname}#u=${encodeURIComponent(u.id)}&src=pdf`,
+      link: canShare(state.bid) ? linkFor({ unit: u.id, src: 'pdf' }) : null, // printed, so kept short
+      linkFull: canShare(state.bid) ? linkFor({ unit: u.id, ...linkFields(u, state.custom.get(u.id)), src: 'pdf' }) : null,
       statusLabels: Object.fromEntries(Object.keys(STATUS).map((k) => [k, stLabel(k)])),
       statusColors: Object.fromEntries(Object.entries(STATUS).map(([k, s]) => [k, s.color])),
       day: state.day,
@@ -739,6 +1058,11 @@ async function makeBrochure(u, kind) {
 }
 
 // ---------------------------------------------------------------- landlord admin (simulated back end)
+function embedLink(ref = null) {
+  const s = state.store.settings();
+  return `${location.origin}${location.pathname}?embed=1&lang=${s.lang}&brand=${encodeURIComponent(s.brandName)}&color=${encodeURIComponent(s.brandColor)}${ref ? `&ref=${ref}` : ''}${buildHash({ building: state.bid })}`;
+}
+const embedCode = (ref) => `<iframe src="${embedLink(ref)}" width="100%" height="680" style="border:0;border-radius:12px" allow="clipboard-write" loading="lazy" title="${esc(state.building.name)}"></iframe>`;
 const ADMIN = { floor: '', leadFilter: '' };
 function renderAdmin() {
   const host = $('p-admin');
@@ -768,8 +1092,8 @@ function renderAdmin() {
   ];
   const fMax = Math.max(1, rep.views);
   const leads = st.leads();
-  const embedUrl = `${location.origin}${location.pathname}?embed=1&lang=${settings.lang}&brand=${encodeURIComponent(settings.brandName)}&color=${encodeURIComponent(settings.brandColor)}`;
-  const code = `<iframe src="${embedUrl}" width="100%" height="680" style="border:0;border-radius:12px" allow="clipboard-write" loading="lazy" title="${esc(state.building.name)}"></iframe>`;
+  const embedUrl = embedLink();
+  const code = embedCode();
   host.innerHTML = `
     <div class="notice small">Màn hình của <b>chủ tòa / đội cho thuê</b>. Bản demo lưu dữ liệu trên trình duyệt này để mô phỏng máy chủ; lịch sử 30 ngày ban đầu là <b>mô phỏng</b>. Bản thật có đăng nhập, phân quyền và nhiều người dùng.</div>
     <div class="block row gap-s wrap">
@@ -781,6 +1105,7 @@ function renderAdmin() {
       <div class="kpi"><b>${fmt(rep.visits)}</b><span>Hẹn / đã xem thực tế</span></div>
       <div class="kpi"><b>${fmt(rep.views ? (rep.leads / rep.views) * 100 : 0, 1)}%</b><span>Tỷ lệ xem → để lại thông tin</span></div>
     </div>
+    ${ui.adminHTML()}
     <div class="block card-s">
       <div class="row between"><b>Lượt xem theo ngày</b><span class="small muted"><span class="lg-bar"></span> lượt xem <span class="lg-dot"></span> có lead</span></div>
       <svg viewBox="0 0 ${W} ${H}" class="adm-chart" role="img" aria-label="Lượt xem 30 ngày">${bars}<line x1="0" y1="${H - 12}" x2="${W}" y2="${H - 12}" class="axis"/><text x="0" y="${H - 1}" class="tick">${new Date(rep.perDay[0].day).toLocaleDateString('vi-VN')}</text><text x="${W}" y="${H - 1}" class="tick" text-anchor="end">hôm nay</text></svg>
@@ -806,11 +1131,13 @@ function renderAdmin() {
       <div class="row between wrap gap-s"><h3 style="margin:0">Khách để lại thông tin (${leads.length})</h3><button class="btn btn-ghost btn-sm" id="adm-csv">⬇ Xuất CSV</button></div>
       <div class="adm-list" style="max-height:320px">
         ${leads
+          .map((l) => [l, ui.leadExtra(l)])
           .map(
-            (l) =>
+            ([l, x]) =>
               `<div class="adm-item"><div class="row between gap-s"><span><b>${esc(l.name)}</b>${l.sim ? '' : ' <span class="pill" style="--c:#2e7dd1">mới</span>'}</span><span class="small muted">${new Date(l.ts).toLocaleDateString('vi-VN')}</span></div>
               <div class="small muted">Ô <a href="#" data-unit="${esc(l.unit)}">${esc(l.unit)}</a> · ${esc([l.company, l.phone, l.people ? `${l.people} người` : '', l.need].filter(Boolean).join(' · '))}${l.date ? ` · muốn xem ${esc(l.date.split('-').reverse().join('/'))}` : ''}</div>
-              <div class="row between gap-s" style="margin-top:4px"><span class="small muted">${esc(SOURCES[l.source] || l.source)}</span><select data-lead="${esc(l.id)}">${Object.entries(LEAD_STATUS)
+              ${x.lay}
+              <div class="row between gap-s" style="margin-top:4px"><span class="small muted">${esc(SOURCES[l.source] || l.source)}${x.who ? ` · ${x.who}` : ''}</span><select data-lead="${esc(l.id)}">${Object.entries(LEAD_STATUS)
                 .map(([k, v]) => `<option value="${k}" ${k === l.status ? 'selected' : ''}>${v}</option>`)
                 .join('')}</select></div></div>`,
           )
@@ -860,10 +1187,11 @@ function renderAdmin() {
     </div>
     <div class="block locked-stack" id="adm-locked"><h3 class="small muted" style="margin:14px 0 4px">CÓ TRONG PoC / TRIỂN KHAI</h3></div>`;
   $('adm-locked').append(
-    lockedButton('Máy chủ riêng, đăng nhập, phân quyền chủ tòa / môi giới', { solution: 'lease' }),
+    lockedButton('Máy chủ riêng, đăng nhập, phân quyền thật cho chủ tòa, môi giới, kênh', { solution: 'lease' }),
     lockedButton('Gửi lead tự động qua email, Zalo OA, báo cáo tuần', { solution: 'lease' }),
     lockedButton('Đồng bộ CRM / phần mềm quản lý tòa nhà, nhiều tòa', { solution: 'lease', tier: 'enterprise' }),
   );
+  ui.wireAdmin(host);
   $('adm-bld').onchange = (e) => openBuilding(e.target.value);
   $('adm-floor').onchange = (e) => {
     ADMIN.floor = e.target.value;
@@ -891,10 +1219,12 @@ function renderAdmin() {
     if (f === 'status' && v === 'leased' && u.ready) u.ready = null;
     u[f] = f === 'ready' ? v || null : v;
     st.setUnit(u.id, { [f]: u[f], ...(f === 'status' ? { ready: u.ready } : {}) });
+    if (f === 'status') st.closeHoldFor(u.id, v);
     clearCaches();
     if (state.floor === u.floor) scene.setTiles(scene.current, floorUnits(u.floor), state.unit);
     renderOverview();
     renderUnit();
+    if (f === 'status') renderAdmin();
     toast(`Đã lưu ô ${u.id}.`, 'ok', 1500);
   });
   const saveSettings = () => {
@@ -1244,14 +1574,25 @@ function stopTour() {
   scene.controls.autoRotate = false;
   caption(null);
   document.body.classList.remove('touring');
+  const back = state.tour.role;
+  if (state.tour.furnishing) furnish?.close('cancel'); // the tour's layout is a demonstration, not saved
   state.tour = null;
+  if (back && back !== state.role) tourRole(back);
   renderToolbar();
+}
+// show another role's screen during the tour; the visitor's own role comes back afterwards
+function tourRole(role) {
+  state.role = role;
+  applyRole();
+  renderAll();
+  if (!tabAllowed(activeTab)) showTab(state.unit ? 'unit' : 'overview');
 }
 scene.onInteract = stopTour;
 document.addEventListener('keydown', (e) => e.key === 'Escape' && stopTour());
 
 async function runTour() {
-  const T = { alive: true };
+  furnish?.close();
+  const T = { alive: true, role: state.role, furnishing: false };
   state.tour = T;
   document.body.classList.add('touring');
   renderToolbar();
@@ -1287,6 +1628,22 @@ async function runTour() {
     const a = analysis(target);
     const cost = leaseCost(target, { people: state.need.people });
     await step(`<b>${L('Ô', 'Unit')} ${esc(target.id)} · ${fmt(target.area)} m² · ${fit.seats} ${L('chỗ', 'desks')}${fit.rooms.length ? ` + ${fit.rooms.length} ${L('phòng', 'rooms')}` : ''}</b><span>${L('Nhìn về', 'Looks')} ${esc(a.facing.map(([d]) => cmp(d)).join(', ') || '—')} · ≈ ${money(cost.total)}/${L('tháng gồm phí, VAT', 'month all-in')}.</span>`, 5000);
+    // furniture: blocks find their own place, desks underneath make way
+    await openFurniture();
+    if (!T.alive) throw new Error('stop');
+    if (furnish) {
+      T.furnishing = true;
+      await step(`<b>${L('Khách và môi giới tự kê thử nội thất', 'Tenants and brokers try their own layout')}</b><span>${L('Kéo thả bàn, phòng họp, pantry ngay trên mặt bằng; số chỗ và chỗ đặt sai được tính lại tức thì.', 'Drag desks, meeting rooms and a pantry onto the floor; seats and conflicts update at once.')}</span>`, 2600);
+      for (const k of ['reception', 'sofa', 'phone']) {
+        furnish?.add(k);
+        await wait(1100);
+        if (!T.alive) throw new Error('stop');
+      }
+      await wait(1200);
+      if (!T.alive) throw new Error('stop');
+      furnish?.close('cancel');
+      T.furnishing = false;
+    }
     state.sunMapOn = true;
     refreshExtras();
     renderToolbar();
@@ -1301,7 +1658,12 @@ async function runTour() {
     await step(`<b>${L('Đứng trong ô nhìn ra', 'Stand inside and look out')}</b><span>${L('Khách xem trước không gian, hướng nhìn và ánh sáng trước khi đi xem thực tế.', 'Tenants preview space, outlook and light before a site visit.')}</span>`, 4500);
     showTab('unit');
     await step(`<b>${L('Gửi brochure PDF qua Zalo, khách đặt lịch xem ngay trên trang', 'Send a PDF brochure, tenants book a viewing on the page')}</b><span>${L('Mỗi ô có link riêng, ảnh chia sẻ và chi phí đầy đủ.', 'Every unit has its own link, share image and full cost.')}</span>`, 4500);
-    if (!EMBED) {
+    // visitors who came by a broker's link do not get to see the broker's or the landlord's side
+    if (!EMBED && T.role !== 'tenant') {
+      tourRole('broker');
+      showTab('broker');
+      await step(`<b>${L('Môi giới có bàn làm việc riêng', 'Brokers get their own desk')}</b><span>${L('Link mang mã của họ, đăng ký khách để được bảo vệ, xin giữ chỗ, gửi bộ đề xuất (mô phỏng).', 'Links carry their code, clients are registered and protected, units can be put on hold (simulated).')}</span>`, 5000);
+      tourRole('owner');
       showTab('admin');
       await step('<b>Chủ tòa biết khách nào quan tâm ô nào</b><span>Lượt xem, thời gian xem, lead và tỷ lệ chuyển đổi; sửa giá, trạng thái là mô hình đổi ngay.</span>', 5500);
     }
@@ -1339,9 +1701,11 @@ function renderLegend() {
 }
 $('pkg').innerHTML = packagePanelHTML('lease');
 document.querySelector('.side').addEventListener('click', (e) => {
+  if (ui.onClick(e)) return;
   const nu = e.target.closest('[data-need-unit]');
   if (nu) {
     state.needOn = true;
+    state.custom.delete(nu.dataset.needUnit);
     return selectUnit(nu.dataset.needUnit, { fly: true });
   }
   const u = e.target.closest('[data-unit]');
@@ -1390,16 +1754,43 @@ if (EMBED) {
   document.querySelector('.side').append(foot);
 }
 
+// ---------------------------------------------------------------- opening a link
+// A link names its building, unit, layout or proposal; anything unknown falls back to the sample building.
+async function openFromHash(a) {
+  const known = registry.some((r) => r.id === a.building);
+  if (state.bid !== (known ? a.building : 'dn07')) {
+    const r = registry.find((x) => x.id === (known ? a.building : 'dn07'));
+    r.building ||= await r.make();
+    setBuilding(r.building, r.id);
+  }
+  const asked = a.unit || a.set.length;
+  if (a.set.length) {
+    state.proposal = a.set.filter((x) => state.units.has(x.unit));
+    renderOverview();
+  }
+  if (a.unit && state.units.has(a.unit)) openUnit(a.unit, a.layout, a.name);
+  else if (asked && (!known || !state.proposal?.length)) toast(L('Link này trỏ tới ô không có trong tòa nhà mẫu (có thể từ bản vẽ tải lên ở máy khác).', 'This link points to a unit that is not in the sample building.'), 'warn', 6000);
+}
+// a link pasted into the same tab only changes the hash
+window.addEventListener('hashchange', async () => {
+  const a = parseHash(location.hash);
+  if (a.ref) state.ref = a.ref;
+  if (a.src) state.arrival = a.src;
+  if ((a.src || a.ref) && state.role !== 'tenant') setRole('tenant');
+  try {
+    await openFromHash(a);
+  } catch (err) {
+    console.error(err);
+  }
+});
+
 // ---------------------------------------------------------------- start
 try {
   state.lang = params.get('lang') === 'en' ? 'en' : 'vi';
   applyLang(state.lang);
-  const b = sampleBuilding();
-  registry[0].building = b;
-  setBuilding(b, 'dn07');
+  applyRole();
+  await openFromHash(ARRIVAL);
   renderLegend();
-  const m = location.hash.match(/u=([^&]+)/);
-  if (m && state.units.has(decodeURIComponent(m[1]))) selectUnit(decodeURIComponent(m[1]), { fly: true });
 } catch (err) {
   console.error(err);
   toast('Không dựng được mô hình mẫu.', 'error');

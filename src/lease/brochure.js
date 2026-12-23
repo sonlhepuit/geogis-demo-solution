@@ -23,7 +23,8 @@ const COMPASS_EN = {
   Tây: 'West',
   'Tây Bắc': 'North-west',
 };
-const DENSITY_L = { vi: { airy: 'thoáng', std: 'tiêu chuẩn', dense: 'dày' }, en: { airy: 'spacious', std: 'standard', dense: 'dense' } };
+const DENSITY_L = { vi: { airy: 'thoáng', std: 'tiêu chuẩn', dense: 'dày', custom: 'phương án riêng' }, en: { airy: 'spacious', std: 'standard', dense: 'dense', custom: 'custom layout' } };
+const isCustom = (d) => d === DENSITY_L.vi.custom || d === DENSITY_L.en.custom;
 
 const L = {
   vi: {
@@ -44,7 +45,7 @@ const L = {
     sunSub: (m, a, d) => `sáng ${m} h · chiều ${a} h · ngày ${d}`,
     noSunSub: (d) => `không có nắng chiếu vào · ngày ${d}`,
     seats: 'Bố trí thử',
-    seatsSub: (dens, per) => `chỗ ngồi, mật độ ${dens}${per ? ` · ${per} m²/người` : ''}`,
+    seatsSub: (dens, per) => `chỗ ngồi, ${isCustom(dens) ? '' : 'mật độ '}${dens}${per ? ` · ${per} m²/người` : ''}`,
     handover: 'Bàn giao',
     from: 'Từ',
     leasedNow: 'Đang có khách thuê',
@@ -75,7 +76,7 @@ const L = {
     tipCorner: (n) => `Ô góc, nhìn ${n} hướng, nhiều ánh sáng tự nhiên.`,
     tipAfternoon: 'Có nắng chiều chiếu trực tiếp: nên tính rèm hoặc kính Low-E.',
     tipDiffuse: 'Ánh sáng tán xạ đều, hợp làm khu làm việc tập trung.',
-    tipSeats: (s, dens) => `Bố trí thử được ${s} chỗ ngồi ở mật độ ${dens}.`,
+    tipSeats: (s, dens) => `Bố trí thử được ${s} chỗ ngồi${isCustom(dens) ? ' theo phương án riêng của khách' : ` ở mật độ ${dens}`}.`,
     tipCore: (m) => `Cách lõi thang máy khoảng ${m} m.`,
     tipEntrance: (d) => `Cửa vào mở ra hành lang, quay về hướng ${d}.`,
     tipReady: (r) => `Có thể bàn giao từ ${r}.`,
@@ -100,7 +101,7 @@ const L = {
     sunSub: (m, a, d) => `morning ${m} h · afternoon ${a} h · ${d}`,
     noSunSub: (d) => `no direct sun · ${d}`,
     seats: 'Test fit',
-    seatsSub: (dens, per) => `seats, ${dens} density${per ? ` · ${per} m²/person` : ''}`,
+    seatsSub: (dens, per) => `seats, ${dens}${isCustom(dens) ? '' : ' density'}${per ? ` · ${per} m²/person` : ''}`,
     handover: 'Handover',
     from: 'From',
     leasedNow: 'Currently leased',
@@ -131,7 +132,7 @@ const L = {
     tipCorner: (n) => `Corner unit with views in ${n} directions and plenty of daylight.`,
     tipAfternoon: 'Direct afternoon sun: plan for blinds or low-E glass.',
     tipDiffuse: 'Even, diffuse daylight, good for focused work areas.',
-    tipSeats: (s, dens) => `A ${dens} test fit gives ${s} seats.`,
+    tipSeats: (s, dens) => isCustom(dens) ? `The tenant’s own layout gives ${s} seats.` : `A ${dens} test fit gives ${s} seats.`,
     tipCore: (m) => `About ${m} m from the lift core.`,
     tipEntrance: (d) => `Entrance opens onto the corridor, facing ${d}.`,
     tipReady: (r) => `Available for handover from ${r}.`,
@@ -189,7 +190,7 @@ const pdfText = (s) => {
   return `<${hex.toUpperCase()}>`;
 };
 
-// pages: [{ jpeg: Uint8Array, wPx, hPx }] -> PDF bytes, one image per page, centred and fitted.
+// pages: [{ jpeg: Uint8Array, wPx, hPx, links? }] -> PDF bytes, one image per page, centred and fitted.
 export function pdfFromJpegs(pages, { pageWmm = 210, pageHmm = 297, title = '' } = {}) {
   if (!pages?.length) throw new Error('no pages');
   const W = (pageWmm * 72) / 25.4;
@@ -223,7 +224,12 @@ export function pdfFromJpegs(pages, { pageWmm = 210, pageHmm = 297, title = '' }
     const [dw, dh] = a > W / H ? [W, W / a] : [H * a, H];
     const content = `q ${f(dw)} 0 0 ${f(dh)} ${f((W - dw) / 2)} ${f((H - dh) / 2)} cm /Im0 Do Q`;
     const p = pageObj(i);
-    obj(p, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${f(W)} ${f(H)}] /Resources << /XObject << /Im0 ${p + 2} 0 R >> >> /Contents ${p + 1} 0 R >>`);
+    // clickable areas: { x, y, w, h, url } in image pixels from the top left
+    const k = dw / wPx;
+    const [ox, oy] = [(W - dw) / 2, (H + dh) / 2];
+    const uri = (u) => u.replace(/[^\x21-\x7e]/gu, encodeURIComponent).replace(/[()\\]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+    const annots = (pg.links || []).map((l) => `<< /Type /Annot /Subtype /Link /Border [0 0 0] /Rect [${f(ox + l.x * k)} ${f(oy - (l.y + l.h) * k)} ${f(ox + (l.x + l.w) * k)} ${f(oy - l.y * k)}] /A << /S /URI /URI (${uri(l.url)}) >> >>`);
+    obj(p, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${f(W)} ${f(H)}] /Resources << /XObject << /Im0 ${p + 2} 0 R >> >> /Contents ${p + 1} 0 R${annots.length ? ` /Annots [${annots.join(' ')}]` : ''} >>`);
     obj(p + 1, `<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
     obj(
       p + 2,
@@ -426,6 +432,14 @@ export function drawFloorPlan(
     ctx.lineWidth = 1.6;
     ctx.stroke();
   }
+  for (const r of fit?.props || []) {
+    poly(r.poly);
+    ctx.fillStyle = '#e3efe5';
+    ctx.fill();
+    ctx.strokeStyle = '#6f9a78';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+  }
   for (const p of fit?.pairs || []) {
     const half = (p.w * 0.96) / 2;
     for (const side of [1, -1]) {
@@ -501,6 +515,7 @@ export function drawFloorPlan(
   }
 
   for (const r of fit?.rooms || []) {
+    if (r.kind === 'phone') continue; // too small for a name
     const pantry = r.kind === 'pantry';
     const c = labelPoint(r.poly);
     ctx.font = font(Math.max(10, Math.min(16, s * 0.55)), 700);
@@ -814,6 +829,7 @@ async function page1(d, data) {
     ctx.font = font(20, 700);
     ctx.fillStyle = brand.color;
     ctx.fillText(ellipsize(ctx, data.link, W - 140 - 48), 94, ly + 66);
+    c.links = [{ x: 70, y: ly, w: W - 140, h: 86, url: data.linkFull || data.link }];
   }
   footer(ctx, d, W, H, 1, 2);
   return c;
@@ -971,6 +987,7 @@ async function page2(d, data) {
       ctx.fillText(T.contact, bx + 22, yy + 8);
       ctx.font = font(18, 700);
       ctx.fillStyle = brand.color;
+      c.links = [{ x: bx, y: by, w: bw, h: bh, url: data.linkFull || data.link }];
       shown.forEach((l, k) => ctx.fillText(k === 2 && linkLines.length > 3 ? `${l.slice(0, -1)}…` : l, bx + 22, yy + 38 + k * 24));
     }
   }
@@ -993,7 +1010,7 @@ const toBytes = (c, q = 0.9) =>
 export async function brochurePdf(data) {
   const pages = await renderBrochurePages(data);
   const jpegs = [];
-  for (const c of pages) jpegs.push({ jpeg: await toBytes(c, 0.9), wPx: c.width, hPx: c.height });
+  for (const c of pages) jpegs.push({ jpeg: await toBytes(c, 0.9), wPx: c.width, hPx: c.height, links: c.links });
   const d = derive(data);
   const bytes = pdfFromJpegs(jpegs, { title: `${d.T.unitTitle(data.unit.id, data.unit.floor)} · ${data.building?.name || ''}` });
   return new Blob([bytes], { type: 'application/pdf' });

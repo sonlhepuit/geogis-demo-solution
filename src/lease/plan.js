@@ -1202,6 +1202,18 @@ export function fitForNeed(plan, unit, need = {}) {
   return { pairs, seats, rooms, density: need.density || 'std', need, missing: want.length - rooms.length, fits: seats >= (need.people || 0) && rooms.length === want.length };
 }
 
+// Desks only, around rectangles that are already taken (rooms placed by hand in the furniture editor).
+export function fillDesks(plan, unit, density = 'std', rects = []) {
+  const order = Object.keys(DENSITY);
+  const upto = Math.max(0, order.indexOf(density));
+  let best = [];
+  for (let i = 0; i <= upto; i++) {
+    const r = layoutDesks(plan, unit, DENSITY[order[i]], rects);
+    if (r.length > best.length) best = r;
+  }
+  return best;
+}
+
 // Monthly cost of a unit (simulated tariff): rent + service charge + parking + VAT, deposit in months.
 export const COST = { service: 95000, vat: 0.1, car: 1500000, bike: 120000, deposit: 3 };
 export function leaseCost(unit, { people = 0, cars } = {}) {

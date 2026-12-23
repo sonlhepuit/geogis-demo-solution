@@ -1,0 +1,69 @@
+/* furniture editor (Leasing Twin): toolbar over the 3D floor */
+.fur {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 10px;
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22);
+  font: 13px var(--font);
+}
+.fur-pal { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: thin; }
+.fur-pal button {
+  flex: 1 1 62px;
+  min-width: 62px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 5px 3px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--ink);
+  font: 600 11px/1.2 var(--font);
+  text-align: center;
+  cursor: grab;
+  user-select: none;
+}
+.fur-pal button i { font-style: normal; font-size: 19px; line-height: 1.15; }
+.fur-pal button:hover { border-color: var(--brand); }
+.fur-pal button:active { cursor: grabbing; }
+.fur-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px 14px; flex-wrap: wrap; }
+.fur-kpi { font-variant-numeric: tabular-nums; }
+.fur-kpi b { font-size: 16px; color: #2e7dd1; }
+.fur-act { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.fur .led-ib { width: 32px; height: 32px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--ink-2); font-size: 16px; line-height: 1; cursor: pointer; }
+.fur .led-ib:disabled { opacity: 0.4; cursor: default; }
+.fur-ok { color: #1d7a4c; font-weight: 700; }
+.fur-warn { color: #b4560f; font-weight: 600; }
+.fur-bad { color: #c5281f; font-weight: 700; }
+.fur-sel { position: absolute; left: -1px; bottom: calc(100% + 8px); max-width: 100%; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 10px; border-radius: 12px; background: var(--surface); border: 1.5px solid #0fb5c2; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18); }
+.fur-sel[hidden] { display: none; }
+.fur-sel b { margin-right: 4px; }
+.fur-sel button { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 8px; padding: 5px 9px; font: 600 12px var(--font); cursor: pointer; }
+.fur-sel button:disabled { opacity: 0.4; cursor: default; }
+.fur-sel button.danger { color: #c5281f; }
+.fur-nudge { display: inline-flex; gap: 3px; }
+.furnishing .lease-labels .unit-label { display: none !important; }
+.furnishing .lease-labels .room-label { font-size: 10.5px; }
+.furnishing .caption { bottom: auto; top: 16px; }
+.furnishing .toast-host { bottom: auto; top: 76px; }
+.furnishing #toolbar, .furnishing #legend, .furnishing #compass, .furnishing #sun-legend, .furnishing #tip { display: none; }
+@media (max-width: 860px) {
+  .fur { left: 6px; right: 6px; bottom: 6px; padding: 8px; gap: 6px; }
+  .fur-pal button { min-width: 60px; padding: 4px 4px; font-size: 10.5px; flex: 0 0 60px; }
+  .fur-pal button i { font-size: 16px; }
+  .fur-act { width: 100%; flex-wrap: nowrap; overflow-x: auto; }
+  /* the whole screen for the floor while arranging */
+  .furnishing .app .side { display: none; }
+  .fur-act .btn { flex: none; padding: 5px 8px; font-size: 12px; }
+}
