@@ -1,0 +1,50 @@
+/* Picture of a floor plan -> 3D (Leasing Twin) */
+.pic { position: absolute; inset: 0; z-index: 21; display: flex; background: var(--surface); color: var(--ink); font-size: 13px; }
+.pic-main { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--bg); }
+.pic-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 8px 10px; background: var(--surface); border-bottom: 1px solid var(--line); }
+.pic-bar b { font-size: 14px; }
+.pic-board { position: relative; flex: 1; min-height: 0; margin: 14px; }
+.pic-fit { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); box-shadow: 0 2px 14px rgba(10, 25, 40, 0.25); background: #fff; }
+.pic-fit canvas, .pic-fit svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.pic-fit svg { touch-action: none; overflow: visible; }
+.pic-wall { fill: #d6333f; fill-opacity: 0.82; }
+.pic-door { stroke: #0a8f5b; }
+.pic-door.guess { stroke: #e08600; }
+.pic-window { stroke: #1f6fe0; }
+.pic-door, .pic-window { fill: none; stroke-linecap: butt; }
+.pic-leaf { stroke: #0a8f5b; fill: none; }
+.pic-core { fill: #46505f; fill-opacity: 0.35; }
+.pic-col { fill: #1b2430; fill-opacity: 0.8; }
+.pic-dim { stroke: #0b2239; }
+.pic-dim-t { fill: #0b2239; font-weight: 800; text-anchor: middle; paint-order: stroke; stroke: #fff; stroke-linejoin: round; }
+.pic-unit-t { fill: #0b2239; font-weight: 800; text-anchor: middle; paint-order: stroke; stroke: rgba(255, 255, 255, 0.9); stroke-linejoin: round; }
+.pic-quad { fill: rgba(15, 181, 194, 0.14); stroke: #0fb5c2; }
+.pic-knob { fill: #0fb5c2; stroke: #fff; cursor: grab; }
+.pic-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted); }
+.pic-legend i { display: inline-block; width: 14px; height: 5px; border-radius: 2px; margin-right: 5px; vertical-align: middle; }
+.pic-wait { position: absolute; inset: auto 0 12px; margin: auto; width: max-content; max-width: 92%; padding: 9px 16px; border-radius: 999px; background: rgba(11, 34, 57, 0.92); color: #fff; font-weight: 700; z-index: 2; }
+.pic-side { width: 330px; flex: none; display: flex; flex-direction: column; border-left: 1px solid var(--line); }
+.pic-scroll { flex: 1; min-height: 0; overflow: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 12px; }
+.pic-side label { display: block; font-weight: 600; }
+.pic-side input[type='number'] { width: 100%; margin-top: 4px; padding: 8px 10px; font: inherit; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--ink); }
+.pic-side .pic-key input { font-size: 20px; font-weight: 800; border-color: var(--brand); }
+.pic-side small { display: block; margin-top: 3px; color: var(--muted); font-weight: 400; line-height: 1.4; }
+.pic-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.pic-side details > summary { cursor: pointer; font-weight: 700; }
+.pic-side input[type='range'] { width: 100%; }
+.pic-side .kv { margin: 0; }
+.pic-north { display: flex; gap: 10px; align-items: center; }
+.pic-north svg { flex: none; }
+.pic-north circle { fill: none; stroke: var(--line); stroke-width: 1.5; }
+.pic-north path { fill: var(--brand); }
+.pic-foot { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); }
+.pic-foot .btn-primary { flex: 1; }
+.pic .notice { margin: 0; }
+.pic-drop.on { outline: 2px dashed var(--brand); outline-offset: 3px; }
+@media (max-width: 860px) {
+  .pic { position: fixed; z-index: 1200; flex-direction: column; }
+  .pic-main { flex: 0 0 44%; }
+  .pic-board { margin: 8px; }
+  .pic-legend { display: none; }
+  .pic-side { width: auto; flex: 1; min-height: 0; border-left: 0; border-top: 1px solid var(--line); }
+}

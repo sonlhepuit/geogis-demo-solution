@@ -65,6 +65,7 @@
 .led-world polygon,
 .led-world line,
 .led-world circle { vector-effect: non-scaling-stroke; }
+.led-photo { opacity: 0.6; pointer-events: none; }
 .led-bg { fill: none; stroke: #8d97a8; stroke-width: 0.8; opacity: 0.45; }
 .led-area { fill: rgba(46, 125, 209, 0.08); stroke: #2e7dd1; stroke-width: 1.2; stroke-dasharray: 5 4; }
 .led-wall { fill: var(--ink-2); stroke: none; }

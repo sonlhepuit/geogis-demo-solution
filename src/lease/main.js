@@ -343,6 +343,7 @@ function sampleBuilding() {
 }
 
 const MESSY_URL = new URL('../../samples/mat-bang-tang-7-mo-phong.dxf', location.href).href;
+const PHOTO_URL = new URL('../../samples/anh-chup-mat-bang-mo-phong.jpg', location.href).href;
 const MESSY_PDF_URL = new URL('../../samples/mat-bang-tang-7-mo-phong.pdf', location.href).href;
 
 async function messyBuilding() {
@@ -1579,8 +1580,8 @@ function renderPipeline() {
   };
   $('p-pipe').innerHTML = `
     <ol class="pipe-steps block">
-      <li><b>Nạp bản vẽ</b><span>DXF từ AutoCAD (mm/cm/m) hoặc PDF vector xuất từ CAD</span></li>
-      <li><b>Gán lớp</b><span>Tự đoán theo tên lớp: tường, cửa, cửa sổ, cột, lõi, ranh giới ô</span></li>
+      <li><b>Nạp bản vẽ</b><span>DXF từ AutoCAD (mm/cm/m), PDF, hoặc ảnh chụp, ảnh scan khi không còn file</span></li>
+      <li><b>Gán lớp</b><span>Tự đoán theo tên lớp: tường, cửa, cửa sổ, cột, lõi, ranh giới ô. Ảnh không có lớp: máy nắn thẳng rồi hỏi một kích thước thật</span></li>
       <li><b>Nhận dạng</b><span>Ghép cặp nét song song thành tường, đặt cửa vào tường, đọc mũi tên Bắc</span></li>
       <li><b>Sửa tay nếu cần</b><span>Thêm, xóa tường, cửa, ô thuê; chỉnh hướng Bắc</span></li>
       <li><b>Dựng 3D và gắn dữ liệu</b><span>Đùn tường, khoét cửa; diện tích, hướng, nắng, trạng thái từng ô</span></li>
@@ -1608,10 +1609,19 @@ function renderPipeline() {
       </div>
     </div>
     <div class="block card-s">
-      <b>Thử với bản vẽ của bạn</b>
-      <p class="small muted" style="margin:4px 0 8px">Nạp file <b>.dxf</b> hoặc <b>.pdf</b> (PDF vector xuất từ AutoCAD, không phải bản scan) mặt bằng một tầng. File DWG thì mở AutoCAD và chọn Save As → DXF. File được đọc ngay trên trình duyệt, không gửi lên máy chủ.</p>
+      <b>Chỉ có ảnh chụp hay bản scan?</b>
+      <p class="small muted" style="margin:4px 0 8px">Chụp tờ mặt bằng bằng điện thoại, hoặc dán ảnh chụp màn hình (Ctrl+V). Máy nắn thẳng ảnh, tìm tường, cửa, phòng rồi dựng 3D. Bạn chỉ cần biết chiều ngang thật của tòa nhà.</p>
       <div class="row gap-s wrap">
-        <label class="btn btn-ghost btn-sm" style="display:inline-flex">📂 Chọn file .dxf / .pdf<input type="file" id="file" accept=".dxf,.pdf" hidden></label>
+        <label class="btn btn-primary btn-sm" style="display:inline-flex">📷 Chụp hoặc chọn ảnh<input type="file" id="photo" accept="image/*" hidden></label>
+        <button class="btn btn-ghost btn-sm" id="photo-demo">🧪 Thử ảnh chụp mẫu</button>
+      </div>
+      <p class="small muted" style="margin:6px 0 0">Đọc tốt khi tường ngang dọc vuông góc, tô đặc hoặc vẽ hai nét. Tường chéo, tường cong và vách vẽ một nét thì thêm bằng trình sửa 2D.</p>
+    </div>
+    <div class="block card-s pic-drop" id="drop">
+      <b>Có file bản vẽ</b>
+      <p class="small muted" style="margin:4px 0 8px">Nạp file <b>.dxf</b> hoặc <b>.pdf</b> mặt bằng một tầng (PDF scan sẽ được đọc như ảnh). File DWG thì mở AutoCAD và chọn Save As → DXF. File được đọc ngay trên trình duyệt, không gửi lên máy chủ.</p>
+      <div class="row gap-s wrap">
+        <label class="btn btn-ghost btn-sm" style="display:inline-flex">📂 Chọn file<input type="file" id="file" accept=".dxf,.pdf,image/*" hidden></label>
         <button class="btn btn-ghost btn-sm" id="messy">🧪 Thử DXF “thực tế” mẫu</button>
         <button class="btn btn-ghost btn-sm" id="messy-pdf">🧪 Thử PDF mẫu</button>
       </div>
@@ -1621,7 +1631,7 @@ function renderPipeline() {
     <div class="block locked-stack" id="pipe-locked"><h3 class="small muted" style="margin:14px 0 4px">CÓ TRONG PoC / TRIỂN KHAI</h3></div>`;
   $('pipe-locked').append(
     lockedButton('Đọc DWG trực tiếp, nhiều tầng trong một file', { solution: 'lease' }),
-    lockedButton('Ảnh scan / ảnh chụp mặt bằng → 3D bằng AI, có người kiểm tra', { solution: 'lease' }),
+    lockedButton('Bản vẽ tay, tường cong, chữ trong ảnh: đọc bằng AI, có người kiểm tra', { solution: 'lease' }),
     lockedButton('Dựng hàng loạt cả danh mục tòa nhà (dịch vụ dựng dữ liệu)', { solution: 'lease', tier: 'enterprise' }),
   );
   $('plan-key')?.addEventListener('click', (e) => {
@@ -1641,6 +1651,15 @@ function renderPipeline() {
   $('btn-edit').onclick = () => editPlan(state.planKey in b.plans ? state.planKey : keys[0]);
   $('dl-dxf')?.addEventListener('click', () => downloadBlob(sampleDxf(state.planKey), `mat-bang-kieu-${state.planKey}-mo-phong.dxf`, 'application/dxf'));
   $('file').addEventListener('change', onFile);
+  $('photo').addEventListener('change', onFile);
+  $('photo-demo').addEventListener('click', loadPhotoSample);
+  const drop = $('drop');
+  for (const t of ['dragover', 'dragleave', 'drop'])
+    drop.addEventListener(t, (e) => {
+      e.preventDefault();
+      drop.classList.toggle('on', t === 'dragover');
+      if (t === 'drop' && e.dataTransfer.files[0]) openFile(e.dataTransfer.files[0]);
+    });
   $('messy').addEventListener('click', () => openBuilding('t7').then(() => showTab('pipe')));
   $('messy-pdf').addEventListener('click', loadMessyPdf);
   if (state.upload) renderMapping();
@@ -1699,8 +1718,10 @@ async function openPdf(buf, name, { ratio = 100, north = null } = {}) {
   const bytes = new Uint8Array(buf);
   const { doc, info } = await pdfToDoc(pdfjs, bytes, { ratio });
   const layers = layerSummary(doc);
-  if (!layers.length) {
-    toast('PDF không có nét vẽ nào (có thể là bản scan). Bản demo chỉ đọc PDF vector.', 'warn', 5000);
+  // a scan: the page is one picture with next to no lines
+  if (!layers.length || (info.images && doc.entities.length < 40)) {
+    toast('PDF này là bản scan, đọc như ảnh.', 'info', 4000);
+    await openPicture(await pdfPicture(pdfjs, bytes), name);
     return false;
   }
   state.upload = { name, doc, layers, pdf: true, info, bytes, ratio, north };
@@ -1718,18 +1739,78 @@ function openDxfText(text, name) {
   return true;
 }
 
-async function onFile(e) {
+async function pdfPicture(pdfjs, bytes) {
+  const task = pdfjs.getDocument({ data: bytes.slice() });
+  const page = await (await task.promise).getPage(1);
+  const one = page.getViewport({ scale: 1 });
+  const viewport = page.getViewport({ scale: 3000 / Math.max(one.width, one.height) });
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(viewport.width);
+  canvas.height = Math.round(viewport.height);
+  await page.render({ canvas, canvasContext: canvas.getContext('2d'), viewport, background: '#fff' }).promise;
+  task.destroy();
+  return canvas;
+}
+
+// ---------------------------------------------------------------- photo or scan of a plan
+let photo = null;
+async function openPicture(src, name, preset = {}) {
+  const { openPhoto, toCanvas } = await import('./photo.js');
+  const canvas = await toCanvas(src);
+  if (Math.min(canvas.width, canvas.height) < 200) return toast('Ảnh quá nhỏ để đọc.', 'warn');
+  photo?.close();
+  photo = openPhoto({
+    host: document.querySelector('.stage'),
+    canvas,
+    name,
+    ...preset,
+    onClose: () => (photo = null),
+    onBuild: async (plan, { floors, edit }) => {
+      photo = null;
+      state.upload = null;
+      buildPlan(plan, name, floors);
+      if (edit) return editPlan('U');
+      state.overlay = false;
+      renderToolbar();
+      setTimeout(() => scene.playExtrude(), 700);
+    },
+  });
+}
+
+async function loadPhotoSample() {
+  try {
+    const r = await fetch(PHOTO_URL);
+    if (!r.ok) throw new Error(r.status);
+    await openPicture(await r.blob(), 'Ảnh chụp mẫu tầng 3 (mô phỏng)', { width: 36, north: 20, floors: 9, sample: true });
+  } catch (err) {
+    console.error(err);
+    toast('Không mở được ảnh mẫu.', 'error');
+  }
+}
+
+document.addEventListener('paste', (e) => {
+  if (EMBED || state.role !== 'owner' || photo || document.querySelector('.led, dialog[open]')) return;
+  const f = [...(e.clipboardData?.files || [])].find((x) => x.type.startsWith('image/'));
+  if (f) openFile(new File([f], 'Ảnh dán.png', { type: f.type }));
+});
+
+function onFile(e) {
   const f = e.target.files[0];
-  if (!f) return;
+  e.target.value = ''; // the same file can be chosen again
+  if (f) openFile(f);
+}
+
+async function openFile(f) {
   if (f.size > 40 * 1048576) return toast('File vượt 40 MB của bản demo.', 'warn');
   try {
+    if (f.type.startsWith('image/') || /\.(jpe?g|png|webp|bmp|gif|heic|heif)$/i.test(f.name)) return await openPicture(f, f.name);
     if (/\.pdf$/i.test(f.name)) {
       if (!(await openPdf(await f.arrayBuffer(), f.name))) return;
     } else if (/\.dxf$/i.test(f.name)) {
       const text = await f.text();
       if (!/SECTION/.test(text.slice(0, 2000)) && !/ENTITIES/.test(text)) return toast('Không phải file DXF dạng ASCII (DXF nhị phân chưa hỗ trợ).', 'error');
       if (!openDxfText(text, f.name)) return;
-    } else return toast('Bản demo đọc DXF hoặc PDF vector. Với DWG, hãy Save As → DXF trong AutoCAD.', 'warn', 5000);
+    } else return toast('Bản demo đọc DXF, PDF hoặc ảnh. Với DWG, hãy Save As → DXF trong AutoCAD.', 'warn', 5000);
     renderMapping();
     toast(`Đọc được ${state.upload.layers.length} lớp. Kiểm tra bảng gán lớp rồi bấm “Dựng 3D”.`, 'ok', 4000);
   } catch (err) {
@@ -1799,13 +1880,18 @@ async function buildFromUpload({ scale, ratio, north, floors: nFloors = 12 }) {
   if (!plan.walls.length) return toast('Không tìm thấy tường. Hãy gán đúng lớp tường rồi thử lại.', 'warn', 5000);
   const span = Math.max(plan.bbox.maxX - plan.bbox.minX, plan.bbox.maxY - plan.bbox.minY);
   if (span > 400 || span < 3) toast(`Sàn rộng ${fmt(span)} m, có thể sai đơn vị hoặc tỉ lệ. Thử chọn lại.`, 'warn', 5000);
+  buildPlan(plan, up.name, nFloors);
+}
+
+// a plan from a file or a picture becomes a building with the same plan on every floor
+function buildPlan(plan, name, nFloors) {
   const n = Math.max(1, Math.min(40, nFloors));
   const floors = Array.from({ length: n }, (_, i) => ({ n: i + 1, elev: i * 3.8, h: 3.8, key: 'U' }));
-  const id = `up:${up.name}`;
-  const b = makeBuilding({ name: `${up.name} · ${n} tầng giả định`, plans: { U: plan }, floors, sample: false });
+  const id = `up:${name}`;
+  const b = makeBuilding({ name: `${name} · ${n} tầng giả định`, plans: { U: plan }, floors, sample: false });
   const existing = registry.find((r) => r.id === id);
   if (existing) existing.building = b;
-  else registry.push({ id, name: `${up.name} (tải lên)`, building: b, make: async () => b });
+  else registry.push({ id, name: `${name} (tải lên)`, building: b, make: async () => b });
   setBuilding(b, id);
   goFloor(1);
   showTab('pipe');

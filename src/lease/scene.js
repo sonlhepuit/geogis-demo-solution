@@ -508,7 +508,20 @@ export class LeaseScene {
     });
     const lg = new THREE.BufferGeometry();
     lg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    const lines = new THREE.LineSegments(lg, LINE2D);
+    const lines = new THREE.Group();
+    if (plan.picture) {
+      // a plan read from a photo shows the photo itself
+      const { url, x0, y0, x1, y1 } = plan.picture;
+      const map = new THREE.TextureLoader().load(url);
+      map.colorSpace = THREE.SRGBColorSpace;
+      map.anisotropy = 8;
+      const sheet = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, y1 - y0), new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, toneMapped: false }));
+      const [cx, cz] = this.to3((x0 + x1) / 2, (y0 + y1) / 2);
+      sheet.rotation.x = -Math.PI / 2;
+      sheet.position.set(cx, 0.045, cz);
+      sheet.renderOrder = 3;
+      lines.add(sheet);
+    } else lines.add(new THREE.LineSegments(lg, LINE2D));
     lines.visible = false;
     group.add(lines);
     this.scene.add(group);
@@ -1134,7 +1147,8 @@ export class LeaseScene {
     this.anims.set('grow', (t) => {
       const k = Math.min(1, Math.max(0, (t - t0) / 1800));
       d.walls.scale.y = Math.max(0.001, 1 - Math.pow(1 - k, 3));
-      if (k >= 1) {
+      // a photo stays a moment longer, so that the walls can be compared with it
+      if (k >= 1 && t - t0 > (d.plan.picture ? 3400 : 0)) {
         d.lines.visible = false;
         done?.();
         return true;

@@ -145,7 +145,10 @@ export function openEditor({ host, plan, title = '', onApply, onClose }) {
   };
 
   // the original drawing as one faint path
-  G.bg.setAttribute('d', (plan.lines2d || []).map(([p, q]) => `M${P(p)}L${P(q)}`).join(''));
+  if (plan.picture) {
+    const { url, x0, y0, x1, y1 } = plan.picture;
+    G.bg.insertAdjacentHTML('beforebegin', `<image class="led-photo" href="${url}" x="${x0}" y="${-y1}" width="${x1 - x0}" height="${y1 - y0}" transform="scale(1,-1)" preserveAspectRatio="none"/>`);
+  } else G.bg.setAttribute('d', (plan.lines2d || []).map(([p, q]) => `M${P(p)}L${P(q)}`).join(''));
 
   // ------------------------------------------------------------ view
   const size = () => {
