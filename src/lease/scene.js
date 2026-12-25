@@ -52,15 +52,53 @@ const M = {
   cabinet: new THREE.MeshStandardMaterial({ color: 0xd9dee5, roughness: 0.6 }),
   leaf: new THREE.MeshStandardMaterial({ color: 0x4f8a4a, roughness: 0.9, flatShading: true }),
   meetTable: new THREE.MeshStandardMaterial({ color: 0x6b4f3a, roughness: 0.5 }),
-  realRoad: new THREE.MeshStandardMaterial({ color: 0xa3a9b2, roughness: 1 }),
+  realRoad: new THREE.MeshStandardMaterial({ color: 0xa3a9b2, roughness: 1, side: THREE.DoubleSide }),
 };
 const SHELL = { color: 0x6b9cc2, opacity: 0.62, painted: 0.06 };
 const LINE2D = new THREE.LineBasicMaterial({ color: 0x1b4f8a });
 const ARC = new THREE.LineBasicMaterial({ color: 0x8a5a2b });
-const tileMat = (c, sel) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: sel ? 0.6 : 0.32, depthWrite: false, side: THREE.DoubleSide });
-const ease = (k) => (k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2);
+const tileMats = new Map(); // kept: a material that is thrown away takes its shader with it
+const tileMat = (c, sel) => {
+  const k = `${c}|${sel}`;
+  if (!tileMats.has(k)) tileMats.set(k, new THREE.MeshBasicMaterial({ color: c, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+  const m = tileMats.get(k);
+  m.opacity = sel ? 0.6 : 0.32;
+  return m;
+};
+const ease = (k) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
+const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
 const lerp = (a, b, k) => a + (b - a) * k;
 const mixHex = (a, b, k) => new THREE.Color(a).lerp(new THREE.Color(b), Math.max(0, Math.min(1, k)));
+
+// Meshes that stay put and share a material become one, so a floor takes a few dozen draw calls instead of several hundred.
+function bake(group) {
+  group.updateMatrixWorld(true);
+  const back = group.matrixWorld.clone().invert();
+  const sets = new Map();
+  group.traverse((o) => {
+    if (!o.isMesh || o.isInstancedMesh) return;
+    const k = [o.material.uuid, o.castShadow, o.receiveShadow, o.renderOrder, !!o.geometry.index].join();
+    sets.has(k) ? sets.get(k).push(o) : sets.set(k, [o]);
+  });
+  for (const list of sets.values()) {
+    if (list.length < 2) continue;
+    const parts = list.map((o) => o.geometry.clone().applyMatrix4(back.clone().multiply(o.matrixWorld)));
+    const merged = mergeGeometries(parts);
+    parts.forEach((p) => p.dispose());
+    if (!merged) continue;
+    const [first] = list;
+    const m = new THREE.Mesh(merged, first.material);
+    m.castShadow = first.castShadow;
+    m.receiveShadow = first.receiveShadow;
+    m.renderOrder = first.renderOrder;
+    for (const o of list) {
+      o.parent.remove(o);
+      o.geometry.dispose();
+    }
+    group.add(m);
+  }
+  return group;
+}
 
 function rng(seed) {
   let a = seed >>> 0;
@@ -86,11 +124,14 @@ export class LeaseScene {
     this.container = container;
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
+    this.renderer.debug.checkShaderErrors = false; // the check makes the page wait for every shader
     this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.autoUpdate = false; // redrawn only when the sun or a shape moves, see invalidate()
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     container.append(this.renderer.domElement);
+    this.renderer.domElement.addEventListener('webglcontextrestored', () => this.invalidate());
     this.labels = new CSS2DRenderer();
     this.labels.domElement.className = 'lease-labels';
     container.append(this.labels.domElement);
@@ -142,33 +183,138 @@ export class LeaseScene {
     this.paint = null; // unit -> colour, instead of the status colours
     this.blocks = new Map(); // unit id -> coloured volume inside the building
     this.night = 0;
+    this.quality = 1; // share of the full sharpness used while things move
+    this.sharp = 1; // …and right now
+    this.pace = [];
+    this.lastMove = -1e9;
+    this.ready = new Promise((ok) => (this.onFirstFrame = ok));
     this.resize();
+    this.fitCanvas(); // now, while the graphics card has nothing else to do
     new ResizeObserver(() => this.resize()).observe(container);
     this.wirePointer();
     const loop = (t) => {
-      for (const [k, fn] of this.anims) if (fn(t) === true) this.anims.delete(k);
-      this.controls.update();
-      this.renderer.render(this.scene, this.camera);
-      this.labels.render(this.scene, this.camera);
+      this.frame(t);
       this.raf = requestAnimationFrame(loop);
     };
     this.raf = requestAnimationFrame(loop);
   }
 
+  // Something on screen changed: draw once more. `shadows` = a shape or the sun moved as well.
+  invalidate(shadows = true) {
+    this.dirty = true;
+    if (shadows) this.shadowsDirty = true;
+  }
+
+  // Nothing is drawn while nothing changes, so an open page costs no graphics power or battery.
+  frame(t) {
+    let moving = false;
+    for (const [k, fn] of this.anims) {
+      this.invalidate(k === 'floors' || k === 'grow');
+      if (k !== 'pulse' && k !== 'split') moving = true;
+      if (fn(t) === true && this.anims.get(k) === fn) this.anims.delete(k);
+    }
+    if (this.controls.update()) {
+      this.dirty = true;
+      moving = true;
+    }
+    if (this.hold) return;
+    this.adapt(t, moving);
+    if (this.dirty) this.draw();
+  }
+
+  // Slow graphics: fewer pixels while things move, full sharpness as soon as they stop.
+  adapt(t, moving) {
+    if (moving) {
+      if (this.wasMoving) this.pace.push(t - this.lastFrame > 27);
+      if (this.pace.length >= 16) {
+        if (this.pace.filter(Boolean).length >= 11) this.quality = Math.max(0.5, this.quality - 0.17);
+        this.pace = [];
+      }
+      this.lastMove = t;
+    }
+    this.wasMoving = moving;
+    this.lastFrame = t;
+    const want = t - this.lastMove < 180 ? this.quality : 1;
+    if (want === this.sharp) return;
+    this.sharp = want;
+    this.dirty = true;
+  }
+
+  fitCanvas() {
+    const ratio = Math.min(2, window.devicePixelRatio) * this.sharp;
+    if (this.renderer.getPixelRatio() !== ratio) this.renderer.setPixelRatio(ratio);
+    const [w, h] = this.size;
+    const now = this.renderer.getSize(new THREE.Vector2());
+    if (now.x !== w || now.y !== h) this.renderer.setSize(w, h);
+    if (this.labels.getSize().width !== w || this.labels.getSize().height !== h) this.labels.setSize(w, h);
+  }
+
+  draw() {
+    this.fitCanvas(); // right before drawing: a canvas goes blank when its size changes
+    if (this.shadowsDirty) this.renderer.shadowMap.needsUpdate = true;
+    this.dirty = this.shadowsDirty = false;
+    this.renderer.render(this.scene, this.camera);
+    this.labels.render(this.scene, this.camera);
+    this.onFirstFrame?.();
+    this.onFirstFrame = null;
+  }
+
+  // Shaders are prepared beside the page's own work: first those of the opening view, then, once that is on screen,
+  // those of what appears later (furniture, unit colours, outlines), so nothing stalls the first time it is shown.
+  warmUp() {
+    if (this.samples) return;
+    this.samples = this.sampleSet();
+    this.hold = true;
+    const go = () => {
+      this.hold = false;
+      this.invalidate();
+    };
+    Promise.race([this.renderer.compileAsync(this.scene, this.camera), new Promise((ok) => setTimeout(ok, 1500))]).then(go, go);
+    this.ready.then(async () => {
+      for (const o of [...this.samples.children]) {
+        await new Promise((ok) => (window.requestIdleCallback ? requestIdleCallback(ok, { timeout: 1500 }) : setTimeout(ok, 60)));
+        this.renderer.compile(o, this.camera, this.scene);
+      }
+    });
+  }
+
+  // one small hidden thing per material; kept, because a shader nobody uses is thrown away
+  sampleSet() {
+    const g = new THREE.Group();
+    g.visible = false;
+    const box = new THREE.BoxGeometry(0.01, 0.01, 0.01);
+    const seg = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0.01, 0)]);
+    for (const m of Object.values(M)) g.add(new THREE.Mesh(box, m));
+    for (const m of [M.desk, M.chair, M.screen, M.mullion]) g.add(new THREE.InstancedMesh(box, m, 1));
+    const basic = { transparent: true, depthWrite: false };
+    g.add(new THREE.Mesh(box, tileMat('#ffffff', false)), new THREE.Mesh(box, new THREE.MeshBasicMaterial(basic)));
+    g.add(new THREE.Mesh(box, new THREE.MeshBasicMaterial({ ...basic, map: this.skyTex, toneMapped: false })));
+    g.add(new THREE.LineSegments(seg, LINE2D), new THREE.LineSegments(seg, new THREE.LineBasicMaterial({ depthTest: false, transparent: true })));
+    return g;
+  }
+
   resize() {
     const w = this.container.clientWidth || 1;
     const h = this.container.clientHeight || 1;
-    this.renderer.setSize(w, h);
-    this.labels.setSize(w, h);
+    this.size = [w, h];
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.invalidate(false);
   }
 
   // run fn(t) every frame until it returns true; a new animation with the same key replaces the old one
   animate(key, ms, step, done) {
-    const t0 = performance.now();
+    let t0 = null;
+    let first = true;
     this.anims.set(key, (t) => {
-      const k = Math.min(1, Math.max(0, (t - t0) / ms));
+      // the clock starts after the first frame: the work around a click must not eat the beginning of the movement
+      if (first && !calm.matches) {
+        first = false;
+        step(0);
+        return false;
+      }
+      t0 ??= t - 16;
+      const k = calm.matches ? 1 : Math.min(1, Math.max(0, (t - t0) / ms));
       step(k);
       if (k >= 1) {
         done?.();
@@ -217,7 +363,7 @@ export class LeaseScene {
       b.castShadow = b.receiveShadow = true;
       ctx.add(b);
     }
-    this.world.add(ctx);
+    this.world.add(bake(ctx));
     this.synth.push(ctx);
     // street trees
     const spots = [];
@@ -299,7 +445,6 @@ export class LeaseScene {
       gm.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
       gm.computeVertexNormals();
       const mesh = new THREE.Mesh(gm, M.realRoad);
-      mesh.material.side = THREE.DoubleSide;
       mesh.receiveShadow = true;
       out.push(mesh);
     }
@@ -309,7 +454,9 @@ export class LeaseScene {
 
   // JPEG of the current view (for brochures / share images)
   snapshot(quality = 0.88) {
-    this.renderer.render(this.scene, this.camera);
+    this.sharp = 1;
+    this.shadowsDirty = true;
+    this.draw();
     return this.renderer.domElement.toDataURL('image/jpeg', quality);
   }
 
@@ -318,10 +465,14 @@ export class LeaseScene {
     this.anims.clear();
     this.clearExtras();
     this.clearBlocks();
-    for (const d of this.detail.values()) this.scene.remove(d.group);
+    for (const g of [...[...this.detail.values()].map((d) => d.group), this.building?.root]) {
+      if (!g) continue;
+      this.scene.remove(g);
+      g.traverse((o) => o.geometry?.dispose());
+    }
+    for (const g of this.floorObjs.values()) g.userData.shell.material.dispose();
     this.detail.clear();
     this.floorObjs.clear();
-    this.building?.root && this.scene.remove(this.building.root);
     this.building = building;
     const root = new THREE.Group();
     this.scene.add(root);
@@ -366,7 +517,7 @@ export class LeaseScene {
       g.add(slab, shell, mul);
       g.position.set(0, f.elev, 0);
       const r = lit();
-      g.userData = { floor: f.n, shell, baseY: f.elev, lifted: false, lit: r < 0.22 ? 0.05 : 0.45 + lit() * 0.6, hl: false };
+      g.userData = { floor: f.n, shell, baseY: f.elev, lifted: false, open: 0, lit: r < 0.22 ? 0.05 : 0.45 + lit() * 0.6, hl: false };
       root.add(g);
       this.floorObjs.set(f.n, g);
     }
@@ -376,10 +527,12 @@ export class LeaseScene {
     crown.castShadow = plant.castShadow = true;
     this.roof = new THREE.Group();
     this.roof.add(crown, plant);
+    this.roof.userData.open = 0;
     root.add(this.roof);
     for (const [key, plan] of Object.entries(building.plans)) this.detail.set(key, this.buildDetail(plan));
     this.height = top.elev + top.h + 4;
     this.applyNight();
+    this.warmUp();
   }
 
   // Box geometry following the floor footprint (L/U shapes), from y0 to y0 + h, inflated by `grow` metres.
@@ -436,6 +589,7 @@ export class LeaseScene {
     const walls = new THREE.Group();
     const flat = new THREE.Group();
     group.add(walls, flat);
+    const arcs = [];
     const slab = new THREE.Mesh(this.footprintGeom(plan, -0.3, 0.3, 0.2), M.floor);
     slab.receiveShadow = true;
     flat.add(slab);
@@ -482,7 +636,7 @@ export class LeaseScene {
           }
           const [hx, hz] = this.to3(hinge[0], hinge[1]);
           pts.push(new THREE.Vector3(hx, 0.03, hz));
-          flat.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), ARC));
+          for (let i = 1; i < pts.length; i++) arcs.push(pts[i - 1], pts[i]);
           // door leaf, open at 90°
           const leafEnd = [hinge[0] + o.swing[0] * r, hinge[1] + o.swing[1] * r];
           walls.add(box(r, 2.1, 0.04, hinge, leafEnd, 0, M.door));
@@ -498,6 +652,9 @@ export class LeaseScene {
     };
     for (const c of plan.columns) walls.add(extrude(c, WALL_H, M.column));
     for (const c of plan.cores) walls.add(extrude(c, WALL_H + 0.05, M.core));
+    if (arcs.length) flat.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(arcs), ARC));
+    bake(walls);
+    bake(flat);
 
     // the original drawing, used for the 2D view and the "extrude" animation
     const pos = new Float32Array(plan.lines2d.length * 6);
@@ -512,7 +669,7 @@ export class LeaseScene {
     if (plan.picture) {
       // a plan read from a photo shows the photo itself
       const { url, x0, y0, x1, y1 } = plan.picture;
-      const map = new THREE.TextureLoader().load(url);
+      const map = new THREE.TextureLoader().load(url, () => this.invalidate(false));
       map.colorSpace = THREE.SRGBColorSpace;
       map.anisotropy = 8;
       const sheet = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, y1 - y0), new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, toneMapped: false }));
@@ -623,62 +780,43 @@ export class LeaseScene {
   }
 
   // Floors above `n` fly up and fade out ("peeling" the building open); the others come back down.
+  // Each floor remembers how far it has flown (open: 0 in place, 1 gone), so a second click during the flight carries on from there.
   settleFloors(n) {
     const moves = [];
-    for (const [fn, g] of this.floorObjs) {
-      const want = fn > n ? 'lift' : 'rest';
-      const mat = g.userData.shell.material;
-      if (want === 'lift' && !g.userData.lifted) {
-        g.userData.lifted = true;
-        const dy = 26 + (fn - n) * 3.2;
-        moves.push((k) => {
-          g.position.y = g.userData.baseY + ease(k) * dy;
-          mat.opacity = this.shellOpacity * (1 - k);
-          g.children[0].visible = g.children[2].visible = k < 0.6;
-          if (k >= 1) g.visible = false;
-        });
-      } else if (want === 'rest' && g.userData.lifted) {
-        g.userData.lifted = false;
-        const from = g.position.y;
-        g.visible = true;
-        moves.push((k) => {
-          g.position.y = lerp(from, g.userData.baseY, ease(k));
-          mat.opacity = this.shellOpacity * k;
-          g.children[0].visible = g.children[2].visible = k > 0.4;
-        });
-      } else if (want === 'rest') {
-        g.visible = true;
-        mat.opacity = this.shellOpacity;
-      }
-    }
+    const send = (g, away, y0, dy, show) => {
+      const u = g.userData;
+      const to = away ? 1 : 0;
+      u.lifted = away;
+      if (u.open === to) return show(to);
+      const from = u.open;
+      const [ya, yb] = [g.position.y, y0 + to * dy];
+      moves.push((k) => {
+        u.open = lerp(from, to, k);
+        g.position.y = lerp(ya, yb, ease(k));
+        show(u.open);
+      });
+    };
+    for (const [fn, g] of this.floorObjs)
+      send(g, fn > n, g.userData.baseY, 26 + (fn - n) * 3.2, (open) => {
+        g.visible = open < 1 && fn !== this.current?.n;
+        g.userData.shell.material.opacity = this.shellOpacity * (1 - open);
+        g.children[0].visible = g.children[2].visible = open < 0.6;
+      });
     // the roof leaves with the upper floors, otherwise it hides the open floor from above
-    const roof = this.roof;
-    if (roof && Number.isFinite(n) && !roof.userData.lifted) {
-      roof.userData.lifted = true;
-      moves.push((k) => {
-        roof.position.y = ease(k) * 80;
-        roof.visible = k < 0.6;
-      });
-    } else if (roof && !Number.isFinite(n) && roof.userData.lifted) {
-      roof.userData.lifted = false;
-      moves.push((k) => {
-        roof.position.y = (1 - ease(k)) * 80;
-        roof.visible = k > 0.4;
-      });
-    }
+    if (this.roof) send(this.roof, Number.isFinite(n), 0, 80, (open) => (this.roof.visible = open < 0.6));
     if (moves.length) this.animate('floors', 950, (k) => moves.forEach((f) => f(k)));
+    else this.anims.delete('floors');
   }
 
   showFloor(n, units, { fly = true, grow = true } = {}) {
     const f = this.building.floors.find((x) => x.n === n);
     if (!f || f.podium) return;
-    const changed = this.current?.n !== n;
+    const before = this.current;
+    const changed = before?.n !== n;
     this.mode = 'floor';
     this.current = f;
     this.clearExtras();
     this.settleFloors(n);
-    const own = this.floorObjs.get(n);
-    if (own) own.visible = false;
     for (const [key, d] of this.detail) {
       d.group.visible = key === f.key;
       d.group.position.y = f.elev + 0.3;
@@ -693,6 +831,14 @@ export class LeaseScene {
     }
     this.setTiles(f, units);
     if (fly) this.fitFloor();
+    else if (before && changed) this.ride(f.elev - before.elev);
+  }
+
+  // one floor up or down with the same view: the camera takes the lift too
+  ride(dy) {
+    const from = this.anims.has('cam') ? this.goal : [this.controls.target, this.camera.position];
+    const [target, pos] = from.map((v) => v.clone().setY(v.y + dy));
+    this.flyTo(target, pos, 700);
   }
 
   fitFloor() {
@@ -728,6 +874,8 @@ export class LeaseScene {
   // units: [{ id, name, poly, status, area }]
   setTiles(f, units, selected = null) {
     this.clearTiles();
+    const fresh = this.tilesOf !== f.n; // labels fade in with a new floor, not with every selection
+    this.tilesOf = f.n;
     for (const u of units) {
       const shape = new THREE.Shape(u.poly.map((p) => new THREE.Vector2(p[0] - this.origin[0], p[1] - this.origin[1])));
       const sel = u.id === selected;
@@ -737,7 +885,7 @@ export class LeaseScene {
       m.userData.unit = u.id;
       m.renderOrder = 2;
       const el = document.createElement('button');
-      el.className = `unit-label st-${u.status}${sel ? ' sel' : ''}`;
+      el.className = `unit-label st-${u.status}${sel ? ' sel' : ''}${fresh ? ' fresh' : ''}`;
       el.dataset.unit = u.id;
       el.innerHTML = signOf(u) ? `<b>${signOf(u)}</b><span>${u.name} · ${Math.round(u.area)} m²</span>` : `<b>${u.name}</b><span>${Math.round(u.area)} m²</span>`;
       if (this.paint) el.style.background = `color-mix(in srgb, ${this.paint(u)} 82%, #101820)`;
@@ -762,8 +910,10 @@ export class LeaseScene {
         const t0 = performance.now();
         this.anims.set('pulse', (t) => {
           if (!line.parent) return true;
-          m.material.opacity = 0.42 + 0.2 * Math.sin((t - t0) / 260);
-          return false;
+          // a few beats to catch the eye, then steady
+          const s = (t - t0) / 260;
+          m.material.opacity = s < 5 * Math.PI ? 0.42 + 0.2 * Math.sin(s) : 0.42;
+          return s >= 5 * Math.PI;
         });
       }
     }
@@ -906,7 +1056,7 @@ export class LeaseScene {
     if (fit.pairs?.length) this.addDesks(g, fit.pairs, f);
     for (const r of fit.rooms || []) this.addRoom(g, r, f);
     for (const r of fit.props || []) this.addProp(g, r, f);
-    return g;
+    return bake(g);
   }
 
   // two desks, two chairs, two screens per facing pair
@@ -1143,8 +1293,9 @@ export class LeaseScene {
     d.lines.visible = true;
     d.walls.visible = true;
     d.walls.scale.y = 0.001;
-    const t0 = performance.now() + 600;
+    let t0 = null;
     this.anims.set('grow', (t) => {
+      t0 ??= t + 600;
       const k = Math.min(1, Math.max(0, (t - t0) / 1800));
       d.walls.scale.y = Math.max(0.001, 1 - Math.pow(1 - k, 3));
       // a photo stays a moment longer, so that the walls can be compared with it
@@ -1166,13 +1317,39 @@ export class LeaseScene {
     this.flyTo(target, eye, 900);
   }
 
+  // The camera swings round its target the short way and closes in evenly, instead of cutting straight through the building.
   flyTo(target, pos, ms = 1000) {
+    this.anims.delete('zoom');
+    this.goal = [target, pos];
     const fromT = this.controls.target.clone();
-    const fromP = this.camera.position.clone();
+    const a = new THREE.Spherical().setFromVector3(this.camera.position.clone().sub(fromT));
+    const b = new THREE.Spherical().setFromVector3(pos.clone().sub(target));
+    a.radius = Math.max(0.01, a.radius);
+    const turn = b.theta - a.theta - Math.round((b.theta - a.theta) / (2 * Math.PI)) * 2 * Math.PI;
+    const s = new THREE.Spherical();
     this.animate('cam', ms, (k) => {
       const e = ease(k);
       this.controls.target.lerpVectors(fromT, target, e);
-      this.camera.position.lerpVectors(fromP, pos, e);
+      s.set(a.radius * Math.pow(b.radius / a.radius, e), lerp(a.phi, b.phi, e), a.theta + turn * e);
+      this.camera.position.setFromSpherical(s).add(this.controls.target);
+    });
+  }
+
+  // The wheel sets a distance to reach and the camera glides there.
+  zoomBy(pixels, fine) {
+    this.anims.delete('cam');
+    const off = this.camera.position.clone().sub(this.controls.target);
+    const from = this.anims.has('zoom') ? this.zoomGoal : off.length();
+    this.zoomGoal = Math.max(1.5, Math.min(900, from * Math.exp(Math.max(-240, Math.min(240, pixels)) * (fine ? 0.008 : 0.0011))));
+    let last = null;
+    this.anims.set('zoom', (t) => {
+      const dt = last === null ? 16 : Math.min(60, t - last);
+      last = t;
+      off.copy(this.camera.position).sub(this.controls.target);
+      const d = this.zoomGoal + (off.length() - this.zoomGoal) * Math.exp(-dt / 75);
+      const done = calm.matches || Math.abs(d - this.zoomGoal) < this.zoomGoal * 0.002;
+      this.camera.position.copy(this.controls.target).add(off.setLength(done ? this.zoomGoal : d));
+      return done;
     });
   }
 
@@ -1321,9 +1498,23 @@ export class LeaseScene {
 
     el.addEventListener('pointerdown', (e) => {
       down = [e.clientX, e.clientY];
+      // whoever takes hold of the model has it: no flight goes on against the hand
+      this.anims.delete('cam');
+      this.anims.delete('zoom');
       this.onInteract();
     });
-    el.addEventListener('wheel', () => this.onInteract(), { passive: true });
+    // in place of the stepwise zoom of OrbitControls (pinching on a touch screen stays with it)
+    this.container.addEventListener(
+      'wheel',
+      (e) => {
+        if (e.target !== el && !this.labels.domElement.contains(e.target)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        this.onInteract();
+        this.zoomBy(e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1), e.ctrlKey);
+      },
+      { capture: true, passive: false },
+    );
     el.addEventListener('pointerup', (e) => {
       const click = !this.drag && down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) <= 5;
       down = null;
@@ -1375,3 +1566,16 @@ export class LeaseScene {
     for (const [n] of this.floorObjs) this.highlightFloor(n, floors.has(n));
   }
 }
+
+// Every call that changes the picture asks for a new frame. The second list changes nothing that throws a shadow.
+const watch = (names, shadows) => {
+  for (const k of names) {
+    const f = LeaseScene.prototype[k];
+    LeaseScene.prototype[k] = function (...a) {
+      this.invalidate(shadows);
+      return f.apply(this, a);
+    };
+  }
+};
+watch(['setContext', 'setBuilding', 'setFloorPlan', 'setPaint', 'showBuilding', 'showFloor', 'setDesks', 'setMoving', 'shiftMoving', 'dropExtra', 'clearExtras', 'setOverlay2D', 'playExtrude', 'setSun'], true);
+watch(['setTiles', 'clearTiles', 'setMarks', 'setPreview', 'clearPreview', 'setSunMap', 'highlightFloor', 'highlightBlock'], false);

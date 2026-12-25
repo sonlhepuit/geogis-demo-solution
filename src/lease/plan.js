@@ -1264,21 +1264,26 @@ function layoutDesks(plan, unit, D, extra = []) {
   });
   const doors = plan.openings.filter((o) => o.kind === 'door').map((o) => [o.c, o.w / 2 + 1.1]);
   const solids = [...plan.columns, ...plan.cores];
-  const edgeDist = (p, ring) => Math.min(...ring.map((q, i) => distToSeg(p, q, ring[(i + 1) % ring.length])));
+  // most obstacles are far from most points: a box around each (grown by its clearance) settles those without measuring
+  const boxOf = (pts, r) => [Math.min(...pts.map((q) => q[0])) - r - 1e-6, Math.min(...pts.map((q) => q[1])) - r - 1e-6, Math.max(...pts.map((q) => q[0])) + r + 1e-6, Math.max(...pts.map((q) => q[1])) + r + 1e-6];
+  const away = (p, b, m = 0) => p[0] < b[0] - m || p[1] < b[1] - m || p[0] > b[2] + m || p[1] > b[3] + m;
+  segs.forEach((s) => s.push(boxOf([s[0], s[1]], s[2])));
+  const solidBox = new Map(solids.map((s) => [s, boxOf(s, 0.3)]));
+  const edgeNearer = (p, ring, d) => ring.some((q, i) => distToSeg(p, q, ring[(i + 1) % ring.length]) < d);
   const clear = (p, segs, doors, solids) =>
-    segs.every(([a, b, r]) => distToSeg(p, a, b) >= r) &&
+    segs.every(([a, b, r, bx]) => away(p, bx) || distToSeg(p, a, b) >= r) &&
     doors.every(([c, r]) => near(p, c) >= r) &&
-    !solids.some((s) => pointInPolygon(p, s) || edgeDist(p, s) < 0.3) &&
+    !solids.some((s) => !away(p, solidBox.get(s)) && (pointInPolygon(p, s) || edgeNearer(p, s, 0.3))) &&
     !extra.some(([x0, y0, x1, y1]) => p[0] > x0 - 0.6 && p[0] < x1 + 0.6 && p[1] > y0 - 0.6 && p[1] < y1 + 0.6);
   const cellOk = (c, w) => {
     const ha = w / 2;
     // the middle first, then only what is close enough to touch this cell
     if (!pointInPolygon(c, poly) || !clear(c, segs, doors, solids)) return false;
     const R = Math.hypot(ha, halfB) + 0.01;
-    const mySegs = segs.filter(([a, b, r]) => distToSeg(c, a, b) < R + r);
+    const mySegs = segs.filter(([a, b, r, bx]) => !away(c, bx, R) && distToSeg(c, a, b) < R + r);
     const myDoors = doors.filter(([q, r]) => near(c, q) < R + r);
-    const mySolids = solids.filter((s) => edgeDist(c, s) < R + 0.3);
-    const inside = edgeDist(c, poly) > R;
+    const mySolids = solids.filter((s) => !away(c, solidBox.get(s), R) && edgeNearer(c, s, R + 0.3));
+    const inside = !edgeNearer(c, poly, R + 1e-9);
     const ok = (p) => (inside || pointInPolygon(p, poly)) && clear(p, mySegs, myDoors, mySolids);
     // sample points no further apart than the thinnest obstacle band (0.6 m), so thin walls cannot slip between them
     for (let i = 0; i <= 4; i++)
@@ -1349,7 +1354,34 @@ export const WINDOW_MID = 0.3 + (0.6 + 2.7) / 2; // window centre above floor le
 // Direct-sun hours on a grid over the floor, at desk height, for one day. Rays toward the sun are cast
 // in plan; a cell is lit when the first thing the ray meets is a window and the ray passes the glass
 // between sill and head height. Neighbouring buildings are not considered.
-export function sunMap(plan, day, { step = 0.5, from = 6, to = 18, dt = 0.5, height = 0.75, obstacles = null, elev = 0 } = {}) {
+// The rays only depend on the plan and the day: sunRays() is kept and reused for every floor with that plan.
+export function sunMap(plan, day, { obstacles = null, elev = 0, rays = null, ...grid } = {}) {
+  const R = rays || sunRays(plan, day, grid);
+  const { nx, ny, dt, times, wins, hits } = R;
+  // per window and time: is the window itself in the shadow of a neighbouring building?
+  const T = times.length;
+  const blk = obstacles?.length ? new Uint8Array(wins.length * T) : null;
+  if (blk) wins.forEach((c, k) => times.forEach(([vx, vy, te], ti) => (blk[k * T + ti] = blockedBy(obstacles, c, elev + WINDOW_MID, vx, vy, te) ? 1 : 0)));
+  const hours = new Float32Array(nx * ny);
+  let shadedHits = 0;
+  let max = 0;
+  for (let i = 0; i < hits.length; i += 2) {
+    if (blk && blk[hits[i + 1]]) shadedHits++;
+    else if ((hours[hits[i]] += dt) > max) max = hours[hits[i]];
+  }
+  return { nx, ny, step: R.step, minX: R.minX, minY: R.minY, hours, inside: R.inside, max, day, shaded: !!blk, shadedHits };
+}
+
+// hits: pairs [cell, window * number of times + time] for every ray that comes in through a window
+export function sunRays(plan, day, grid) {
+  const work = sunRaysInSteps(plan, day, grid);
+  for (;;) {
+    const r = work.next();
+    if (r.done) return r.value;
+  }
+}
+// the same in small steps (a few rows of cells each), for a page that has to stay responsive meanwhile
+export function* sunRaysInSteps(plan, day, { step = 0.5, from = 6, to = 18, dt = 0.5, height = 0.75 } = {}) {
   const bb = plan.bbox;
   const nx = Math.max(1, Math.ceil((bb.maxX - bb.minX) / step));
   const ny = Math.max(1, Math.ceil((bb.maxY - bb.minY) / step));
@@ -1368,27 +1400,40 @@ export function sunMap(plan, day, { step = 0.5, from = 6, to = 18, dt = 0.5, hei
     const b = (s.az + plan.north) * RAD;
     times.push([Math.sin(b), Math.cos(b), Math.tan(s.el * RAD)]);
   }
-  // per window and time: is the window itself in the shadow of a neighbouring building?
   const T = times.length;
-  const blk = obstacles?.length ? new Uint8Array(wins.length * T) : null;
-  if (blk) wins.forEach((o, k) => times.forEach(([vx, vy, te], ti) => (blk[k * T + ti] = blockedBy(obstacles, o.c, elev + WINDOW_MID, vx, vy, te) ? 1 : 0)));
-  let shadedHits = 0;
-  const hours = new Float32Array(nx * ny);
+  // Seen along a ray, a segment covers an interval across it. Per time of day the segments are sorted into lanes
+  // half a metre wide, so a ray is only tested against those in its own lane.
+  const lanes = times.map(([vx, vy]) => {
+    const across = (x, y) => x * vy - y * vx;
+    const ends = [across(bb.minX, bb.minY), across(bb.maxX, bb.minY), across(bb.minX, bb.maxY), across(bb.maxX, bb.maxY)];
+    const c0 = Math.min(...ends) - 1;
+    const list = Array.from({ length: Math.ceil((Math.max(...ends) + 1 - c0) * 2) + 1 }, () => []);
+    for (let k = 0; k < n; k++) {
+      const a = across(S[k * 5], S[k * 5 + 1]);
+      const b = across(S[k * 5 + 2], S[k * 5 + 3]);
+      const last = Math.min(list.length - 1, Math.floor((Math.max(a, b) + 1e-6 - c0) * 2));
+      for (let i = Math.max(0, Math.floor((Math.min(a, b) - 1e-6 - c0) * 2)); i <= last; i++) list[i].push(k);
+    }
+    return { c0, list };
+  });
+  const hits = [];
   const inside = new Uint8Array(nx * ny);
   const inFp = plan.footprint && !plan.footprint.leaked ? plan.footprint.inside : () => true;
-  let max = 0;
-  for (let j = 0; j < ny; j++)
+  for (let j = 0; j < ny; j++) {
+    if (j % 8 === 7) yield;
     for (let i = 0; i < nx; i++) {
       const px = bb.minX + (i + 0.5) * step;
       const py = bb.minY + (j + 0.5) * step;
       if (!inFp([px, py])) continue;
       inside[j * nx + i] = 1;
-      let lit = 0;
       for (let ti = 0; ti < T; ti++) {
         const [vx, vy, tanEl] = times[ti];
+        const { c0, list } = lanes[ti];
+        const lane = list[Math.floor((px * vy - py * vx - c0) * 2)];
         let tMin = Infinity;
         let win = 0;
-        for (let k = 0; k < n; k++) {
+        for (let m = 0; m < lane.length; m++) {
+          const k = lane[m];
           const ax = S[k * 5];
           const ay = S[k * 5 + 1];
           const sx = S[k * 5 + 2] - ax;
@@ -1406,16 +1451,12 @@ export function sunMap(plan, day, { step = 0.5, from = 6, to = 18, dt = 0.5, hei
         }
         if (win) {
           const z = height + tMin * tanEl;
-          if (z > OPENING.sill && z < OPENING.head) {
-            if (blk && blk[(win - 1) * T + ti]) shadedHits++;
-            else lit += dt;
-          }
+          if (z > OPENING.sill && z < OPENING.head) hits.push(j * nx + i, (win - 1) * T + ti);
         }
       }
-      hours[j * nx + i] = lit;
-      if (lit > max) max = lit;
     }
-  return { nx, ny, step, minX: bb.minX, minY: bb.minY, hours, inside, max, day, shaded: !!blk, shadedHits };
+  }
+  return { nx, ny, step, dt, minX: bb.minX, minY: bb.minY, inside, times, wins: wins.map((o) => o.c), hits };
 }
 
 // Average sun hours and share of the unit with more than `glare` hours of direct sun.

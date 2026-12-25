@@ -14,6 +14,7 @@
 .lease .legend, .lease .compass, .lease .sun-legend { transition: opacity 0.3s; }
 .unit-label { pointer-events: auto; cursor: pointer; display: flex; flex-direction: column; align-items: center; border: 1.5px solid #fff; border-radius: 9px; padding: 3px 8px; font: 600 11px var(--font); color: #fff; background: rgba(6, 17, 28, 0.78); line-height: 1.25; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25); }
 .unit-label b { font-size: 12px; }
+.unit-label.fresh { animation: lease-in 0.45s ease-out 0.15s backwards; } /* opacity only: the 3D view places labels with transform */
 .unit-label.st-vacant { background: rgba(31, 122, 80, 0.92); }
 .unit-label.st-hold { background: rgba(176, 116, 18, 0.92); }
 .unit-label.st-leased { background: rgba(80, 90, 106, 0.85); }
@@ -168,3 +169,13 @@ details.block summary { cursor: pointer; }
 .layout-svg .ls-prop { fill: #dce9de; stroke: #6f9a78; stroke-width: 0.06; }
 .layout-svg .ls-desk { fill: #fff; stroke: #7d8796; stroke-width: 0.06; }
 .layout-svg .ls-t { font-family: var(--font); font-weight: 700; fill: #1f4f8f; text-anchor: middle; }
+
+/* soft changes of screen */
+@keyframes lease-in { from { opacity: 0; } }
+.lease .side [data-panel] { animation: lease-in 0.22s ease-out; }
+.lease .loading { transition: opacity 0.4s, display 0.4s allow-discrete; }
+.lease .loading[hidden] { opacity: 0; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) {
+  .lease .side [data-panel], .unit-label.fresh { animation: none; }
+  .lease .loading { transition: none; }
+}

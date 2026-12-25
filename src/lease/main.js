@@ -3,7 +3,7 @@ import '../lighting/lighting.css';
 import './lease.css';
 import './money.css';
 import { mountChrome, packagePanelHTML, wireTabs, toast, downloadBlob, esc, fmt, lockedButton } from '../shared/layout.js';
-import { sampleDxf, parseDxf, layerSummary, recognizePlan, analyzeUnit, compass8, KINDS, SITE, fitOut, fitForNeed, leaseCost, COST, sunMap, sunStats, DENSITY } from './plan.js';
+import { sampleDxf, parseDxf, layerSummary, recognizePlan, analyzeUnit, compass8, KINDS, SITE, fitOut, fitForNeed, leaseCost, COST, sunMap, sunRaysInSteps, sunStats, DENSITY } from './plan.js';
 import { LeaseScene, STATUS } from './scene.js';
 import { createStore, LEAD_STATUS, SOURCES, leadsCsv, partnerById } from './store.js';
 import { createSpace, decodeLayout, encodeLayout, itemsFromFit, layoutSvg, summary, sunAtDesks, toFit } from './furnish-core.js';
@@ -112,6 +112,7 @@ const fitCache = new Map();
 const sunCache = new Map();
 const anaCache = new Map();
 const clearCaches = () => {
+  warmRun++; // units may have changed: stop preparing the old ones
   fitCache.clear();
   sunCache.clear();
   anaCache.clear();
@@ -132,9 +133,47 @@ const getSunMap = (n) => {
   const f = floorOf(n);
   const ctx = ctxNow();
   const k = `${state.bid}|${ctx ? n : f.key}|${state.day}|${ctx ? 'c' : '-'}`;
-  if (!sunCache.has(k)) sunCache.set(k, sunMap(state.building.plans[f.key], state.day, ctx ? { obstacles: ctx.buildings, elev: f.elev } : {}));
+  if (!sunCache.has(k)) {
+    const plan = state.building.plans[f.key];
+    sunCache.set(k, sunMap(plan, state.day, { rays: raysOf(plan), ...(ctx && { obstacles: ctx.buildings, elev: f.elev }) }));
+  }
   return sunCache.get(k);
 };
+// the slow half of a sun map is the same for every floor with this plan
+const rayCache = new WeakMap();
+const rayWork = (plan) => {
+  const k = [state.day, plan.north, plan.walls.length, plan.openings.length].join('|');
+  if (rayCache.get(plan)?.k !== k) rayCache.set(plan, { k, work: sunRaysInSteps(plan, state.day), rays: null });
+  return rayCache.get(plan);
+};
+const rayStep = (w) => {
+  const r = w.rays ? null : w.work.next();
+  if (r?.done) w.rays = r.value;
+  return !!w.rays;
+};
+const raysOf = (plan) => {
+  const w = rayWork(plan);
+  while (!rayStep(w)); // whatever the quiet moments have not finished yet
+  return w.rays;
+};
+// What the next click will need is worked out while the browser has nothing else to do, one small piece at a time.
+const whenIdle = (fn) => (window.requestIdleCallback ? requestIdleCallback(fn) : setTimeout(fn, 250));
+let warmRun = 0;
+function prepareClicks() {
+  const run = ++warmRun;
+  const b = state.building;
+  const office = b.floors.filter((f) => !f.podium);
+  const first = [...new Map(office.map((f) => [f.key, f])).values()];
+  const floors = state.floor != null ? [floorOf(state.floor)] : [...new Set([floorOf(b.demoFloor ?? office[0].n), ...first])];
+  // a job that answers false is not finished and gets another turn
+  const jobs = floors.flatMap((f) => [() => rayStep(rayWork(b.plans[f.key])), () => getSunMap(f.n), ...floorUnits(f.n).flatMap((u) => [() => getFit(u), () => analysis(u)])]);
+  const next = () => {
+    if (run !== warmRun || state.building !== b || !jobs.length) return;
+    if (jobs[0]() !== false) jobs.shift();
+    whenIdle(next);
+  };
+  whenIdle(next);
+}
 const analysis = (u) => {
   const ctx = ctxNow();
   const k = `${state.bid}|${u.id}|${state.day}|${ctx ? 'c' : '-'}`;
@@ -143,20 +182,15 @@ const analysis = (u) => {
 };
 
 // Without WebGL (some embedded/sandboxed browsers, GPU disabled) three.js cannot start: say so instead of spinning forever.
-const hasWebGL = (() => {
-  try {
-    const c = document.createElement('canvas');
-    return !!(c.getContext('webgl2') || c.getContext('webgl'));
-  } catch {
-    return false;
-  }
-})();
-if (!hasWebGL) {
+let scene;
+try {
+  scene = new LeaseScene($('viewer'));
+} catch (err) {
+  if (!/webgl/i.test(err.message)) throw err;
   $('loading').innerHTML = `<div class="no-webgl"><b>Trình duyệt này chưa bật WebGL nên không hiển thị được 3D.</b><span>Hãy mở trang bằng Chrome, Edge hoặc Firefox trên máy tính hoặc điện thoại, và bật “Use graphics acceleration when available” nếu đang tắt.</span><code>${location.href}</code></div>`;
   $('model-info').textContent = 'Không khởi tạo được WebGL.';
   throw new Error('WebGL unavailable');
 }
-const scene = new LeaseScene($('viewer'));
 
 // ---------------------------------------------------------------- building data
 function planFromDxf(text, mapping, opts) {
@@ -403,6 +437,7 @@ function setBuilding(b, id) {
   renderInfo();
   renderAll();
   applySun();
+  prepareClicks();
   loadCtx(id);
 }
 
@@ -455,6 +490,7 @@ async function loadCtx(id) {
     clearCaches();
     refreshExtras();
     renderUnit();
+    prepareClicks();
   } catch (err) {
     console.warn('OSM context unavailable', err);
     state.ctxStatus.set(id, 'fail');
@@ -483,9 +519,11 @@ function goBuilding() {
   $('floor-sel').value = '';
   renderAll();
   applySun();
+  prepareClicks();
 }
 
-function goFloor(n, { fly = true } = {}) {
+// `more`: the caller goes on to pick a unit and draws the panels itself, once
+function goFloor(n, { fly = true, more = false } = {}) {
   furnish?.close();
   dropPreview();
   state.floor = n;
@@ -496,9 +534,12 @@ function goFloor(n, { fly = true } = {}) {
   scene.setTiles(scene.current, units, state.unit);
   $('floor-sel').value = String(n);
   state.planKey = scene.current.base;
-  refreshExtras();
-  renderAll();
+  if (!more) {
+    refreshExtras();
+    renderAll();
+  }
   applySun();
+  prepareClicks();
 }
 
 // desks / rooms for the selected unit and the sun map, both drawn on the open floor
@@ -570,7 +611,7 @@ function selectUnit(id, { tab = true, fly = false } = {}) {
     state.arrival = null;
   }
   state.unit = id;
-  if (state.floor !== u.floor) goFloor(u.floor);
+  if (state.floor !== u.floor) goFloor(u.floor, { more: true });
   else scene.setTiles(scene.current, floorUnits(u.floor), id);
   refreshExtras();
   if (fly !== null) scene.focusUnit(u);
@@ -775,7 +816,8 @@ function updateCompass() {
   const plan = currentPlan();
   const h = scene.headingTrue(plan.north);
   $('needle').style.transform = `rotate(${-h}deg)`;
-  $('heading').textContent = L(`Đang nhìn về ${compass8(h)}`, `Looking ${cmp(compass8(h))}`);
+  const text = L(`Đang nhìn về ${compass8(h)}`, `Looking ${cmp(compass8(h))}`);
+  if ($('heading').textContent !== text) $('heading').textContent = text; // runs on every frame of a flight
 }
 scene.controls.addEventListener('change', updateCompass);
 
@@ -2228,4 +2270,6 @@ try {
   console.error(err);
   toast('Không dựng được mô hình mẫu.', 'error');
 }
+// the cover lifts when the first picture is there (or after a while, for a page opened in the background)
+await Promise.race([scene.ready, new Promise((ok) => setTimeout(ok, 2500))]);
 $('loading').hidden = true;
