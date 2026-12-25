@@ -93,6 +93,15 @@ export const companyKey = (s) => {
 
 export const DEFAULT_SETTINGS = { hideTenants: true, brandName: 'Ban quản lý tòa nhà (mô phỏng)', brandColor: '#2e7dd1', lang: 'vi', hotline: '1900 xxxx (mô phỏng)', protectDays: 60, holdDays: 7, commission: 1 };
 
+export function dropStore(buildingId) {
+  memory.delete(`b.${buildingId}`);
+  try {
+    localStorage.removeItem(`${NS}.b.${buildingId}`);
+  } catch {
+    /* storage blocked: nothing was kept */
+  }
+}
+
 // One store per building (id is stable across reloads: sample ids or the uploaded file name).
 export function createStore(buildingId) {
   const key = `b.${buildingId}`;
@@ -532,6 +541,20 @@ export function createStore(buildingId) {
     },
     reset() {
       db = blank();
+      persist();
+    },
+    // a floor got another drawing: what was set for its old units no longer applies
+    forgetFloor(floor, ids) {
+      delete db.ops[floor];
+      const gone = new Set(ids);
+      for (const id of gone) delete db.units[id];
+      db.layouts = db.layouts.filter((l) => !gone.has(l.unit));
+      persist();
+    },
+    // units, splits and layouts, for a building file (library.js)
+    dump: () => ({ units: db.units, ops: db.ops, layouts: db.layouts }),
+    load(data) {
+      db = { ...blank(), ...data };
       persist();
     },
   };

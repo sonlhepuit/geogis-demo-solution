@@ -3,7 +3,7 @@ import '../lighting/lighting.css';
 import './lease.css';
 import './money.css';
 import { mountChrome, packagePanelHTML, wireTabs, toast, downloadBlob, esc, fmt, lockedButton } from '../shared/layout.js';
-import { sampleDxf, parseDxf, layerSummary, recognizePlan, analyzeUnit, compass8, KINDS, SITE, fitOut, fitForNeed, leaseCost, COST, sunMap, sunRaysInSteps, sunStats, DENSITY } from './plan.js';
+import { sampleDxf, parseDxf, layerSummary, recognizePlan, analyzeUnit, compass8, KINDS, SITE, fitOut, fitForNeed, leaseCost, COST, sunMap, sunRaysInSteps, sunStats, viewSpot, DENSITY } from './plan.js';
 import { LeaseScene, STATUS } from './scene.js';
 import { createStore, LEAD_STATUS, SOURCES, leadsCsv, partnerById } from './store.js';
 import { createSpace, decodeLayout, encodeLayout, itemsFromFit, layoutSvg, summary, sunAtDesks, toFit } from './furnish-core.js';
@@ -15,6 +15,7 @@ import { EXPIRY, monthOf, seedLease, settle } from './finance.js';
 import { applyOps, encodeOps, decodeOps, undoable } from './space.js';
 import { createMoneyUI } from './money.js';
 import { createDealUI } from './deals.js';
+import { createBuildings, isBuildingFile } from './buildings.js';
 
 // ---------------------------------------------------------------- page mode
 // ?embed=1&lang=en&brand=Name&color=%23hex : white-label viewer for the landlord's own website
@@ -458,6 +459,7 @@ async function openBuilding(id) {
   try {
     const b = r.building || (r.building = await r.make());
     setBuilding(b, id);
+    setHash(); // a reload comes back to the same building
   } catch (err) {
     console.error(err);
     toast('Không mở được tòa nhà này.', 'error');
@@ -472,7 +474,7 @@ function renderInfo() {
   const total = [...b.units.values()].reduce((s, u) => s + u.area, 0);
   $('model-info').innerHTML = EMBED
     ? `<b>${esc(b.name)}</b> · ${office.length} ${L('tầng', 'floors')} · ${fmt(total)} m² ${L('cho thuê', 'leasable')}`
-    : `<b>${esc(b.name)}</b> · ${office.length} tầng văn phòng · ${fmt(total)} m² cho thuê. Mặt bằng dựng tự động từ bản vẽ; trạng thái, giá và khách là <b>mô phỏng</b>.`;
+    : `<b>${esc(b.name)}</b> · ${office.length} tầng văn phòng${b.sample ? '' : ' (số tầng nhập tay)'} · ${fmt(total)} m² cho thuê. Mặt bằng dựng tự động từ bản vẽ; trạng thái, giá và khách là <b>mô phỏng</b>.`;
 }
 
 // real surroundings from OpenStreetMap: shade on the facade, context in 3D
@@ -1052,6 +1054,11 @@ function renderOverview() {
       <div class="kpi"><b>${fmt(s.occ * 100)}%</b><span>${L('Tỷ lệ lấp đầy', 'Occupancy')}</span></div>
       <div class="kpi"><b>${s.hold.length}</b><span>${L('Ô đang đàm phán', 'Units under offer')}</span></div>
     </div>
+    ${
+      state.role === 'owner' && !EMBED && !mine.mine()
+        ? '<button type="button" class="block own-cta" id="own-cta"><span>📐</span><span><b>Thử với tòa nhà của bạn</b><small>Chụp tờ mặt bằng hoặc nạp bản vẽ, có 3D ngay trên máy này</small></span><span aria-hidden="true">→</span></button>'
+        : ''
+    }
     <div class="block card-s need-card">
       <b>🔎 ${L('Tìm ô theo nhu cầu', 'Find a space for your team')}</b>
       <div class="form-grid" style="margin-top:8px">
@@ -1089,6 +1096,10 @@ function renderOverview() {
     renderOverview();
   };
   $('nd-go').onclick = runNeedSearch;
+  $('own-cta')?.addEventListener('click', () => {
+    showTab('pipe');
+    reveal($('p-pipe').firstElementChild);
+  });
 }
 
 // ---------------------------------------------------------------- need-based search (test fit per vacant unit)
@@ -1172,6 +1183,17 @@ function costRows(u, people) {
   };
 }
 
+// stand inside the unit, looking out of its main windows from a spot no column blocks
+function lookOut(u) {
+  const a = analysis(u);
+  const plan = state.building.plans[u.key];
+  const ways = a.facing.map(([d]) => a.windowList.find((x) => compass8(x.bearing) === d)?.n).filter(Boolean);
+  for (const n of ways) {
+    const spot = viewSpot(plan, u, n);
+    if (spot) return scene.insideView(u, n, spot);
+  }
+  scene.insideView(u, ways[0] || [0, 1]);
+}
 function renderUnit() {
   const u = state.unit && state.units.get(state.unit);
   const host = $('p-unit');
@@ -1260,10 +1282,10 @@ function renderUnit() {
       lockedButton('Đồng bộ trạng thái ô với CRM / phần mềm quản lý tòa nhà', { solution: 'lease', tier: 'enterprise' }),
     );
   $('btn-inside').onclick = () => {
-    const best = a.facing[0]?.[0];
-    const w = a.windowList.find((x) => compass8(x.bearing) === best);
-    scene.insideView(u, w ? w.n : [0, 1]);
-    toast(L('Kéo chuột để nhìn quanh. Bấm “Nhìn toàn bộ” để quay lại.', 'Drag to look around. Use “Fit view” to go back.'), 'info', 3500);
+    lookOut(u);
+    // phones have no “fit view” button; there “Floor” goes back
+    if ($('btn-fit').offsetParent) toast(L('Kéo chuột để nhìn quanh, lăn để phóng gần. Bấm “Nhìn toàn bộ” để quay lại.', 'Drag to look around, scroll to zoom. Use “Fit view” to go back.'), 'info', 3500);
+    else toast(L('Vuốt để nhìn quanh. Bấm “Tầng” để quay lại.', 'Swipe to look around. Tap “Floor” to go back.'), 'info', 3500);
   };
   $('dens').onclick = (e) => {
     const k = e.target.closest('[data-dens]')?.dataset.dens;
@@ -1609,6 +1631,28 @@ function renderAdmin() {
   };
 }
 
+// ---------------------------------------------------------------- buildings made from the visitor's own drawings
+const mine = createBuildings({
+  state,
+  registry,
+  toast,
+  esc,
+  fmt,
+  home: DEFAULT_BUILDING,
+  make: makeBuilding,
+  open: openBuilding,
+  download: downloadBlob,
+  render: () => renderAll(),
+  show(b, id, floor) {
+    const r = registry.find((x) => x.id === id);
+    if (r) r.building = b;
+    setBuilding(b, id);
+    if (floor) goFloor(floor);
+    setHash();
+    showTab('pipe');
+  },
+});
+
 // ---------------------------------------------------------------- drawing -> 3D pipeline
 function renderPipeline() {
   const b = state.building;
@@ -1621,13 +1665,29 @@ function renderPipeline() {
     return f.length ? (f.length > 1 ? `tầng ${f[0]}–${f[f.length - 1]}` : `tầng ${f[0]}`) : '';
   };
   $('p-pipe').innerHTML = `
-    <ol class="pipe-steps block">
-      <li><b>Nạp bản vẽ</b><span>DXF từ AutoCAD (mm/cm/m), PDF, hoặc ảnh chụp, ảnh scan khi không còn file</span></li>
-      <li><b>Gán lớp</b><span>Tự đoán theo tên lớp: tường, cửa, cửa sổ, cột, lõi, ranh giới ô. Ảnh không có lớp: máy nắn thẳng rồi hỏi một kích thước thật</span></li>
-      <li><b>Nhận dạng</b><span>Ghép cặp nét song song thành tường, đặt cửa vào tường, đọc mũi tên Bắc</span></li>
-      <li><b>Sửa tay nếu cần</b><span>Thêm, xóa tường, cửa, ô thuê; chỉnh hướng Bắc</span></li>
-      <li><b>Dựng 3D và gắn dữ liệu</b><span>Đùn tường, khoét cửa; diện tích, hướng, nắng, trạng thái từng ô</span></li>
-    </ol>
+    ${mine.cards.banner()}
+    <div class="block card-s">
+      <b>Chỉ có ảnh chụp hay bản scan?</b>
+      <p class="small muted" style="margin:4px 0 8px">Chụp tờ mặt bằng bằng điện thoại, hoặc dán ảnh chụp màn hình (Ctrl+V). Máy nắn thẳng ảnh, tìm tường, cửa, phòng rồi dựng 3D. Bạn chỉ cần biết chiều ngang thật của tòa nhà.</p>
+      <div class="row gap-s wrap">
+        <label class="btn btn-primary btn-sm" style="display:inline-flex">📷 Chụp hoặc chọn ảnh<input type="file" id="photo" accept="image/*" hidden></label>
+        <button class="btn btn-ghost btn-sm" id="photo-demo">🧪 Thử ảnh chụp mẫu</button>
+      </div>
+      <p class="small muted" style="margin:6px 0 0">Đọc tốt khi tường ngang dọc vuông góc, tô đặc hoặc vẽ hai nét. Tường chéo, tường cong và vách vẽ một nét thì thêm bằng trình sửa 2D.</p>
+    </div>
+    <div class="block card-s pic-drop" id="drop">
+      <b>Có file bản vẽ</b>
+      <p class="small muted" style="margin:4px 0 8px">Nạp file <b>.dxf</b> hoặc <b>.pdf</b> mặt bằng một tầng (PDF scan sẽ được đọc như ảnh). File DWG thì mở AutoCAD và chọn Save As → DXF. File được đọc ngay trên trình duyệt, không gửi lên máy chủ.</p>
+      <div class="row gap-s wrap">
+        <label class="btn btn-ghost btn-sm" style="display:inline-flex">📂 Chọn file<input type="file" id="file" accept=".dxf,.pdf,image/*" hidden></label>
+        <button class="btn btn-ghost btn-sm" id="messy">🧪 Thử DXF “thực tế” mẫu</button>
+        <button class="btn btn-ghost btn-sm" id="messy-pdf">🧪 Thử PDF mẫu</button>
+      </div>
+      <p class="small muted" style="margin:6px 0 0">Bản vẽ mẫu tầng 7 (mô phỏng) vẽ kiểu hay gặp: mặt bằng chữ L gói trong block, xoay 12°, không khai báo đơn vị, tên lớp tiếng Việt, tường vẽ bằng hình chữ nhật lẫn nét đôi, vách kính một nét, cửa lật, cột tô hatch, có trục, kích thước, nội thất, khung tên. Bản PDF là cùng bản vẽ đó xuất ra PDF tỉ lệ 1:100, giữ lớp. <a href="${MESSY_URL}" download>Tải DXF</a> · <a href="${MESSY_PDF_URL}" download>Tải PDF</a></p>
+      <div id="mapping"></div>
+    </div>
+    ${mine.cards.list()}
+    ${mine.cards.floors()}
     <div class="block">
       <div class="row between wrap gap-s"><h3 style="margin:0">Kết quả nhận dạng</h3>
         ${keys.length > 1 ? `<div class="seg" id="plan-key">${keys.map((k) => `<button data-key="${k}" aria-pressed="${k === state.planKey}">Kiểu ${k}</button>`).join('')}</div>` : ''}
@@ -1650,26 +1710,15 @@ function renderPipeline() {
         ${b.sample ? `<button class="btn btn-ghost btn-sm" id="dl-dxf">⬇ Tải DXF mẫu kiểu ${esc(state.planKey)}</button>` : ''}
       </div>
     </div>
-    <div class="block card-s">
-      <b>Chỉ có ảnh chụp hay bản scan?</b>
-      <p class="small muted" style="margin:4px 0 8px">Chụp tờ mặt bằng bằng điện thoại, hoặc dán ảnh chụp màn hình (Ctrl+V). Máy nắn thẳng ảnh, tìm tường, cửa, phòng rồi dựng 3D. Bạn chỉ cần biết chiều ngang thật của tòa nhà.</p>
-      <div class="row gap-s wrap">
-        <label class="btn btn-primary btn-sm" style="display:inline-flex">📷 Chụp hoặc chọn ảnh<input type="file" id="photo" accept="image/*" hidden></label>
-        <button class="btn btn-ghost btn-sm" id="photo-demo">🧪 Thử ảnh chụp mẫu</button>
-      </div>
-      <p class="small muted" style="margin:6px 0 0">Đọc tốt khi tường ngang dọc vuông góc, tô đặc hoặc vẽ hai nét. Tường chéo, tường cong và vách vẽ một nét thì thêm bằng trình sửa 2D.</p>
-    </div>
-    <div class="block card-s pic-drop" id="drop">
-      <b>Có file bản vẽ</b>
-      <p class="small muted" style="margin:4px 0 8px">Nạp file <b>.dxf</b> hoặc <b>.pdf</b> mặt bằng một tầng (PDF scan sẽ được đọc như ảnh). File DWG thì mở AutoCAD và chọn Save As → DXF. File được đọc ngay trên trình duyệt, không gửi lên máy chủ.</p>
-      <div class="row gap-s wrap">
-        <label class="btn btn-ghost btn-sm" style="display:inline-flex">📂 Chọn file<input type="file" id="file" accept=".dxf,.pdf,image/*" hidden></label>
-        <button class="btn btn-ghost btn-sm" id="messy">🧪 Thử DXF “thực tế” mẫu</button>
-        <button class="btn btn-ghost btn-sm" id="messy-pdf">🧪 Thử PDF mẫu</button>
-      </div>
-      <p class="small muted" style="margin:6px 0 0">Bản vẽ mẫu tầng 7 (mô phỏng) vẽ kiểu hay gặp: mặt bằng chữ L gói trong block, xoay 12°, không khai báo đơn vị, tên lớp tiếng Việt, tường vẽ bằng hình chữ nhật lẫn nét đôi, vách kính một nét, cửa lật, cột tô hatch, có trục, kích thước, nội thất, khung tên. Bản PDF là cùng bản vẽ đó xuất ra PDF tỉ lệ 1:100, giữ lớp. <a href="${MESSY_URL}" download>Tải DXF</a> · <a href="${MESSY_PDF_URL}" download>Tải PDF</a></p>
-      <div id="mapping"></div>
-    </div>
+    <details class="block pipe-how"><summary>Máy làm gì với bản vẽ?</summary>
+    <ol class="pipe-steps">
+      <li><b>Nạp bản vẽ</b><span>DXF từ AutoCAD (mm/cm/m), PDF, hoặc ảnh chụp, ảnh scan khi không còn file</span></li>
+      <li><b>Gán lớp</b><span>Tự đoán theo tên lớp: tường, cửa, cửa sổ, cột, lõi, ranh giới ô. Ảnh không có lớp: máy nắn thẳng rồi hỏi một kích thước thật</span></li>
+      <li><b>Nhận dạng</b><span>Ghép cặp nét song song thành tường, đặt cửa vào tường, đọc mũi tên Bắc</span></li>
+      <li><b>Sửa tay nếu cần</b><span>Thêm, xóa tường, cửa, ô thuê; chỉnh hướng Bắc</span></li>
+      <li><b>Dựng 3D và gắn dữ liệu</b><span>Đùn tường, khoét cửa; diện tích, hướng, nắng, trạng thái từng ô</span></li>
+    </ol>
+    </details>
     <div class="block locked-stack" id="pipe-locked"><h3 class="small muted" style="margin:14px 0 4px">CÓ TRONG PoC / TRIỂN KHAI</h3></div>`;
   $('pipe-locked').append(
     lockedButton('Đọc DWG trực tiếp, nhiều tầng trong một file', { solution: 'lease' }),
@@ -1704,6 +1753,7 @@ function renderPipeline() {
     });
   $('messy').addEventListener('click', () => openBuilding('t7').then(() => showTab('pipe')));
   $('messy-pdf').addEventListener('click', loadMessyPdf);
+  mine.wire($('p-pipe'));
   if (state.upload) renderMapping();
 }
 
@@ -1721,6 +1771,7 @@ async function editPlan(key) {
         const nb = makeBuilding({ name: b.name, plans, floors: b.floors, sample: b.sample, keep: b.units, fixed: b.fixed, demoFloor: b.demoFloor, layouts: b.layouts });
         const r = registry.find((x) => x.id === state.bid);
         if (r) r.building = nb;
+        if (mine.mine()) mine.save(nb, state.bid);
         const floor = state.floor;
         setBuilding(nb, state.bid);
         const f = nb.floors.find((x) => !x.podium && (x.n === floor || x.base === key));
@@ -1742,6 +1793,7 @@ async function loadMessyPdf() {
     const buf = await (await fetch(MESSY_PDF_URL)).arrayBuffer();
     // PDF export loses the north-arrow block, so the sample's arrow angle (12°) is pre-filled as a user would type it
     if (!(await openPdf(buf, 'mat-bang-tang-7-mo-phong.pdf', { north: 12 }))) return;
+    state.upload.sample = true;
     renderMapping();
     showTab('pipe');
     toast(`PDF có ${state.upload.layers.length} lớp (giữ từ AutoCAD). Kiểm tra bảng gán lớp, tỉ lệ 1:100, rồi bấm “Dựng 3D”.`, 'ok', 5000);
@@ -1806,12 +1858,13 @@ async function openPicture(src, name, preset = {}) {
     canvas,
     name,
     ...preset,
+    only: mine.targetText(),
     onClose: () => (photo = null),
     onBuild: async (plan, { floors, edit }) => {
       photo = null;
       state.upload = null;
-      buildPlan(plan, name, floors);
-      if (edit) return editPlan('U');
+      const key = buildPlan(plan, name, floors, { sample: !!preset.sample });
+      if (edit) return editPlan(key);
       state.overlay = false;
       renderToolbar();
       setTimeout(() => scene.playExtrude(), 700);
@@ -1843,9 +1896,12 @@ function onFile(e) {
 }
 
 async function openFile(f) {
+  if (isBuildingFile(f.name)) return mine.openFile(f);
   if (f.size > 40 * 1048576) return toast('File vượt 40 MB của bản demo.', 'warn');
   try {
-    if (f.type.startsWith('image/') || /\.(jpe?g|png|webp|bmp|gif|heic|heif)$/i.test(f.name)) return await openPicture(f, f.name);
+    // by name first: some systems call a DXF "image/vnd.dxf"
+    const drawing = /\.(dxf|dwg|pdf)$/i.test(f.name);
+    if (!drawing && (f.type.startsWith('image/') || /\.(jpe?g|png|webp|bmp|gif|heic|heif)$/i.test(f.name))) return await openPicture(f, f.name);
     if (/\.pdf$/i.test(f.name)) {
       if (!(await openPdf(await f.arrayBuffer(), f.name))) return;
     } else if (/\.dxf$/i.test(f.name)) {
@@ -1879,7 +1935,7 @@ function renderMapping() {
         .join('')}
     </tbody></table></div>
     <div class="form-grid" style="margin-top:8px">
-      <label class="small">Số tầng<input type="number" id="up-floors" min="1" max="40" value="12"></label>
+      ${mine.targetText() ? `<label class="small">Dùng cho<input value="${mine.targetText()}" disabled></label>` : `<label class="small">Số tầng<input type="number" id="up-floors" min="1" max="40" value="${up.again?.id === state.bid ? state.building.floors.length : 12}"></label>`}
       ${
         up.pdf
           ? '<label class="small">Tỉ lệ bản vẽ 1:<input type="number" id="up-ratio" min="1" max="2000" value="100"></label>'
@@ -1895,7 +1951,7 @@ function renderMapping() {
       ratio: up.pdf ? Number($('up-ratio').value) || 100 : undefined,
       scale: up.pdf ? undefined : Number($('up-scale').value) || undefined,
       north: $('up-north').value === '' ? undefined : Number($('up-north').value),
-      floors: Number($('up-floors').value) || 12,
+      floors: Number($('up-floors')?.value) || 12,
     });
 }
 
@@ -1922,22 +1978,14 @@ async function buildFromUpload({ scale, ratio, north, floors: nFloors = 12 }) {
   if (!plan.walls.length) return toast('Không tìm thấy tường. Hãy gán đúng lớp tường rồi thử lại.', 'warn', 5000);
   const span = Math.max(plan.bbox.maxX - plan.bbox.minX, plan.bbox.maxY - plan.bbox.minY);
   if (span > 400 || span < 3) toast(`Sàn rộng ${fmt(span)} m, có thể sai đơn vị hoặc tỉ lệ. Thử chọn lại.`, 'warn', 5000);
-  buildPlan(plan, up.name, nFloors);
+  up.again = { key: buildPlan(plan, up.name, nFloors, { sample: up.sample, again: up.again }), id: state.bid };
 }
 
-// a plan from a file or a picture becomes a building with the same plan on every floor
-function buildPlan(plan, name, nFloors) {
-  const n = Math.max(1, Math.min(40, nFloors));
-  const floors = Array.from({ length: n }, (_, i) => ({ n: i + 1, elev: i * 3.8, h: 3.8, key: 'U' }));
-  const id = `up:${name}`;
-  const b = makeBuilding({ name: `${name} · ${n} tầng giả định`, plans: { U: plan }, floors, sample: false });
-  const existing = registry.find((r) => r.id === id);
-  if (existing) existing.building = b;
-  else registry.push({ id, name: `${name} (tải lên)`, building: b, make: async () => b });
-  setBuilding(b, id);
-  goFloor(1);
-  showTab('pipe');
+// a plan from a file or a picture becomes a building, or the plan of some floors of the open one; returns its key
+function buildPlan(plan, name, nFloors, how) {
+  const key = mine.build(plan, name, nFloors, how);
   toast(`Đã dựng: ${plan.stats.walls + plan.stats.singles} đoạn tường, ${plan.stats.doors} cửa, ${plan.stats.windows} cửa sổ, ${plan.areas.length} ô.`, 'ok', 4500);
+  return key;
 }
 
 // ---------------------------------------------------------------- toolbar
@@ -2100,8 +2148,7 @@ async function runTour() {
     state.sunMapOn = false;
     refreshExtras();
     renderToolbar();
-    const w = a.windowList.find((x) => compass8(x.bearing) === a.facing[0]?.[0]);
-    scene.insideView(target, w ? w.n : [0, 1]);
+    lookOut(target);
     await step(`<b>${L('Đứng trong ô nhìn ra', 'Stand inside and look out')}</b><span>${L('Khách xem trước không gian, hướng nhìn và ánh sáng trước khi đi xem thực tế.', 'Tenants preview space, outlook and light before a site visit.')}</span>`, 4500);
     showTab('unit');
     await step(`<b>${L('Gửi brochure PDF qua Zalo, khách đặt lịch xem ngay trên trang', 'Send a PDF brochure, tenants book a viewing on the page')}</b><span>${L('Mỗi ô có link riêng, ảnh chia sẻ và chi phí đầy đủ.', 'Every unit has its own link, share image and full cost.')}</span>`, 4500);
@@ -2239,6 +2286,7 @@ async function openFromHash(a) {
     setBuilding(r.building, r.id);
   } else if (before !== JSON.stringify(state.linkOps)) redrawFloors(syncFloors());
   const asked = a.unit || a.set.length;
+  if (!known && a.building.startsWith('up:')) toast(L('Tòa nhà này chỉ có trên trình duyệt đã dựng nó. Nhờ người gửi xuất file tòa nhà rồi mở ở tab Bản vẽ.', 'This building only exists in the browser that made it.'), 'warn', 7000);
   if (a.set.length) {
     state.proposal = a.set.filter((x) => state.units.has(x.unit));
     renderOverview();
@@ -2264,6 +2312,9 @@ try {
   state.lang = params.get('lang') === 'en' ? 'en' : 'vi';
   applyLang(state.lang);
   applyRole();
+  // saved buildings: waited for only when the address asks for one
+  const saved = mine.start().then(() => state.building && !document.querySelector('.pic, .led') && renderPipeline());
+  if (ARRIVAL.building.startsWith('up:')) await Promise.race([saved, new Promise((ok) => setTimeout(ok, 1500))]);
   await openFromHash(ARRIVAL);
   renderLegend();
 } catch (err) {

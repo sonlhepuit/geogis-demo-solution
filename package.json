@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "gen:ifc": "node scripts/generate-sample-ifc.mjs",
     "gen:dxf": "node scripts/generate-messy-dxf.mjs",
-    "test": "node scripts/test-ifc-query.mjs && node scripts/test-odoo.mjs && node scripts/test-sat.mjs && node scripts/test-lease.mjs && node scripts/test-lease-pdf.mjs && node scripts/test-lease-editor.mjs && node scripts/test-lease-brochure.mjs && node scripts/test-lease-furnish.mjs && node scripts/test-lease-partners.mjs && node scripts/test-lease-space.mjs && node scripts/test-lease-finance.mjs && node scripts/test-lease-deals.mjs && node scripts/test-lease-image.mjs",
+    "test": "node scripts/test-ifc-query.mjs && node scripts/test-odoo.mjs && node scripts/test-sat.mjs && node scripts/test-lease.mjs && node scripts/test-lease-pdf.mjs && node scripts/test-lease-editor.mjs && node scripts/test-lease-brochure.mjs && node scripts/test-lease-furnish.mjs && node scripts/test-lease-partners.mjs && node scripts/test-lease-space.mjs && node scripts/test-lease-finance.mjs && node scripts/test-lease-deals.mjs && node scripts/test-lease-image.mjs && node scripts/test-lease-library.mjs",
     "gen:pdf": "node scripts/generate-sample-pdf.mjs"
   },
   "dependencies": {

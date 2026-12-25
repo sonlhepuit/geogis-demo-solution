@@ -1350,6 +1350,59 @@ export function blockedBy(obstacles, p, z, vx, vy, tanEl) {
 }
 export const WINDOW_MID = 0.3 + (0.6 + 2.7) / 2; // window centre above floor level (slab + sill..head)
 
+// ---------------------------------------------------------------- standing inside a unit
+// Where to stand to look out along `dir`: some metres back from the glass, with no column or wall in the way.
+// Null when no spot in the unit sees a window that way.
+export function viewSpot(plan, unit, dir) {
+  const poly = unit.poly;
+  const segs = [];
+  for (const w of plan.walls) segs.push([w.a, w.b, 0]);
+  for (const s of [...plan.columns, ...plan.cores]) s.forEach((q, i) => segs.push([q, s[(i + 1) % s.length], 0]));
+  for (const o of plan.openings) if (o.kind === 'window') segs.push([sub(o.c, mul(o.u, o.w / 2)), add(o.c, mul(o.u, o.w / 2)), 1]);
+  const look = (p, d) => {
+    let t = Infinity;
+    let win = 0;
+    for (const [a, b, w] of segs) {
+      const s = sub(b, a);
+      const den = d[0] * s[1] - d[1] * s[0];
+      if (Math.abs(den) < 1e-9) continue;
+      const q = sub(a, p);
+      const k = (q[0] * s[1] - q[1] * s[0]) / den;
+      const u = (q[0] * d[1] - q[1] * d[0]) / den;
+      if (k > 1e-4 && k < t && u >= 0 && u <= 1) [t, win] = [k, w];
+    }
+    return [t, win];
+  };
+  const fan = [-32, -24, -16, -8, 0, 8, 16, 24, 32].map((deg) => {
+    const [c, s] = [Math.cos(deg * RAD), Math.sin(deg * RAD)];
+    return { d: [dir[0] * c - dir[1] * s, dir[0] * s + dir[1] * c], w: deg ? 1 : 1.5 };
+  });
+  const xs = poly.map((p) => p[0]);
+  const ys = poly.map((p) => p[1]);
+  const mid = labelPoint(poly);
+  let best = null;
+  for (let x = Math.min(...xs) + 0.7; x < Math.max(...xs); x += 0.7)
+    for (let y = Math.min(...ys) + 0.7; y < Math.max(...ys); y += 0.7) {
+      const p = [x, y];
+      if (!pointInPolygon(p, poly)) continue;
+      // elbow room: a wall right beside the visitor fills the picture as soon as the head turns
+      const free = segs.reduce((m, [a, b]) => Math.min(m, distToSeg(p, a, b)), 2.2);
+      if (free < 0.7) continue;
+      let score = (free - 2.2) * 2;
+      let ahead = 0;
+      for (const { d, w } of fan) {
+        const [t, win] = look(p, d);
+        if (win) score += w;
+        else if (t < 2.5) score -= 1;
+        if (w > 1) ahead = win ? t : 0;
+      }
+      if (!ahead) continue;
+      score -= Math.abs(ahead - 6.5) * 0.3 + len(sub(p, mid)) * 0.01;
+      if (!best || score > best.score) best = { score, p };
+    }
+  return best && best.p;
+}
+
 // ---------------------------------------------------------------- sun map
 // Direct-sun hours on a grid over the floor, at desk height, for one day. Rays toward the sun are cast
 // in plan; a cell is lit when the first thing the ray meets is a window and the ray passes the glass

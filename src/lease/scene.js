@@ -9,6 +9,9 @@ import { signOf } from './demo.js';
 import { sunPosition, siteDate, labelPoint, outlineEdges, OPENING } from './plan.js';
 
 export const WALL_H = 3.0;
+const LENS = 42; // degrees; standing inside a room needs a wider one
+const LENS_IN = 62;
+const plain = (s) => String(s).replace(/[<>&"]/g, ''); // names come from drawings and files
 const SILL = OPENING.sill;
 const HEAD = OPENING.head;
 const DOOR_H = 2.25;
@@ -148,7 +151,7 @@ export class LeaseScene {
     this.scene.background = this.skyTex;
     this.scene.fog = new THREE.Fog(0xe6eef5, 260, 900);
 
-    this.camera = new THREE.PerspectiveCamera(42, 1, 0.1, 3000);
+    this.camera = new THREE.PerspectiveCamera(LENS, 1, 0.1, 3000);
     this.camera.position.set(120, 90, 140);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
@@ -838,7 +841,7 @@ export class LeaseScene {
   ride(dy) {
     const from = this.anims.has('cam') ? this.goal : [this.controls.target, this.camera.position];
     const [target, pos] = from.map((v) => v.clone().setY(v.y + dy));
-    this.flyTo(target, pos, 700);
+    this.flyTo(target, pos, 700, this.inside);
   }
 
   fitFloor() {
@@ -887,7 +890,7 @@ export class LeaseScene {
       const el = document.createElement('button');
       el.className = `unit-label st-${u.status}${sel ? ' sel' : ''}${fresh ? ' fresh' : ''}`;
       el.dataset.unit = u.id;
-      el.innerHTML = signOf(u) ? `<b>${signOf(u)}</b><span>${u.name} · ${Math.round(u.area)} m²</span>` : `<b>${u.name}</b><span>${Math.round(u.area)} m²</span>`;
+      el.innerHTML = signOf(u) ? `<b>${plain(signOf(u))}</b><span>${plain(u.name)} · ${Math.round(u.area)} m²</span>` : `<b>${plain(u.name)}</b><span>${Math.round(u.area)} m²</span>`;
       if (this.paint) el.style.background = `color-mix(in srgb, ${this.paint(u)} 82%, #101820)`;
       el.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -1226,7 +1229,7 @@ export class LeaseScene {
     const ys = unit.poly.map((p) => p[1]);
     const [w, h] = [Math.max(...xs) - Math.min(...xs) + 2, Math.max(...ys) - Math.min(...ys) + 2];
     const [x, z] = this.to3((Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2);
-    const t = Math.tan((this.camera.fov * RAD) / 2);
+    const t = Math.tan((LENS * RAD) / 2);
     const dist = Math.max(h / (2 * t * Math.max(0.25, 1 - low - top)), w / (2 * t * this.camera.aspect)) * 1.06 + 3;
     const dz = dist * t * (low - top);
     this.flyTo(new THREE.Vector3(x, f.elev + 0.3, z + dz), new THREE.Vector3(x, f.elev + 0.3 + dist * 0.96, z + dz + dist * 0.28), ms);
@@ -1308,18 +1311,31 @@ export class LeaseScene {
     });
   }
 
-  insideView(unit, look) {
-    const f = this.current;
-    const lp = labelPoint(unit.poly);
-    const [x, z] = this.to3(lp[0], lp[1]);
-    const eye = new THREE.Vector3(x - look[0] * 2, f.elev + 0.3 + 1.6, z + look[1] * 2);
-    const target = new THREE.Vector3(x + look[0] * 3, f.elev + 0.3 + 1.4, z - look[1] * 3);
-    this.flyTo(target, eye, 900);
+  // Standing at `spot` (plan metres) and looking along `look`. The point turned around is an arm's length ahead, so
+  // dragging turns the head instead of carrying the visitor through walls.
+  insideView(unit, look, spot = labelPoint(unit.poly)) {
+    const [x, z] = this.to3(spot[0], spot[1]);
+    const y = this.current.elev + 0.3 + 1.6;
+    this.flyTo(new THREE.Vector3(x + look[0] * 0.4, y - 0.015, z - look[1] * 0.4), new THREE.Vector3(x, y, z), 1100, true);
+  }
+
+  // Inside a room dragging pulls the picture along, the wheel works like a zoom lens and one may look up a little.
+  lookAround(on) {
+    this.inside = on;
+    this.controls.rotateSpeed = on ? -0.4 : 1;
+    this.controls.enableZoom = !on;
+    this.controls.maxPolarAngle = Math.PI * (on ? 0.62 : 0.495);
+  }
+  lens(fov) {
+    this.camera.fov = fov;
+    this.camera.updateProjectionMatrix();
   }
 
   // The camera swings round its target the short way and closes in evenly, instead of cutting straight through the building.
-  flyTo(target, pos, ms = 1000) {
+  flyTo(target, pos, ms = 1000, inside = false) {
     this.anims.delete('zoom');
+    this.lookAround(inside);
+    const lens = [this.camera.fov, inside ? LENS_IN : LENS];
     this.goal = [target, pos];
     const fromT = this.controls.target.clone();
     const a = new THREE.Spherical().setFromVector3(this.camera.position.clone().sub(fromT));
@@ -1332,15 +1348,21 @@ export class LeaseScene {
       this.controls.target.lerpVectors(fromT, target, e);
       s.set(a.radius * Math.pow(b.radius / a.radius, e), lerp(a.phi, b.phi, e), a.theta + turn * e);
       this.camera.position.setFromSpherical(s).add(this.controls.target);
+      if (lens[0] !== lens[1]) this.lens(lerp(lens[0], lens[1], e));
     });
   }
 
   // The wheel sets a distance to reach and the camera glides there.
   zoomBy(pixels, fine) {
     this.anims.delete('cam');
+    if (this.inside) {
+      const at = this.anims.has('zoom') ? this.zoomGoal : this.camera.fov;
+      this.zoomGoal = Math.max(24, Math.min(78, at * Math.exp(Math.max(-240, Math.min(240, pixels)) * (fine ? 0.006 : 0.0008))));
+      return this.animate('zoom', 260, (k) => this.lens(lerp(this.camera.fov, this.zoomGoal, k)));
+    }
     const off = this.camera.position.clone().sub(this.controls.target);
     const from = this.anims.has('zoom') ? this.zoomGoal : off.length();
-    this.zoomGoal = Math.max(1.5, Math.min(900, from * Math.exp(Math.max(-240, Math.min(240, pixels)) * (fine ? 0.008 : 0.0011))));
+    this.zoomGoal = Math.max(Math.min(1.5, from), Math.min(900, from * Math.exp(Math.max(-240, Math.min(240, pixels)) * (fine ? 0.008 : 0.0011))));
     let last = null;
     this.anims.set('zoom', (t) => {
       const dt = last === null ? 16 : Math.min(60, t - last);

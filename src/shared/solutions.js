@@ -404,6 +404,7 @@ export const SOLUTIONS = [
       ['Đọc DXF (mm/cm/m) và PDF vector giữ lớp từ AutoCAD, tự đoán vai trò từng lớp, ghép nét song song thành tường, đặt cửa theo ký hiệu', 'demo'],
       ['Ảnh chụp hoặc bản scan mặt bằng → 3D: nắn phối cảnh, tìm tường ngang dọc, cửa, cửa sổ, cột, phòng; cần nhập một kích thước thật, tường chéo và tường cong thì sửa tay', 'demo'],
       ['Trình sửa 2D: thêm, xóa tường, cửa, cửa sổ, cột, ô thuê; bắt dính, hoàn tác; chỉnh hướng Bắc', 'demo'],
+      ['Tòa nhà tự dựng được lưu trên trình duyệt, xuất ra một file để mở trên máy khác (không kèm thông tin khách); mỗi nhóm tầng một bản vẽ, tự khớp theo hàng cột', 'demo'],
       ['Dựng 3D tầng: tường, cửa, ô kính, cột, lõi; toàn tòa → tầng → ô, stacking plan', 'demo'],
       ['Tìm ô theo nhu cầu: số người, phòng họp, pantry, ngân sách, hướng; xếp thử mặt bằng có phòng họp và pantry', 'demo'],
       ['Diện tích, hướng nhìn, hướng cửa, giờ nắng có bóng nhà lân cận (OSM), bản đồ nắng trên sàn, chi phí thuê trọn gói', 'demo'],

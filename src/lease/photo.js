@@ -73,7 +73,7 @@ function createReader() {
   };
 }
 
-export function openPhoto({ host, canvas, name, width = null, depth = null, north = null, floors = 12, sample = false, onBuild, onClose }) {
+export function openPhoto({ host, canvas, name, width = null, depth = null, north = null, floors = 12, only = null, sample = false, onBuild, onClose }) {
   const st = { canvas, shot: null, read: null, busy: '', mode: 'read', quad: null, bias: 0, run: 0 };
   const reader = createReader();
   const root = document.createElement('div');
@@ -98,7 +98,7 @@ export function openPhoto({ host, canvas, name, width = null, depth = null, nort
         <details class="pic-fix"><summary>Ảnh đọc chưa đúng?</summary>
           <div class="row gap-s wrap" style="margin:8px 0"><button type="button" class="btn btn-ghost btn-sm" data-pic="turn">↻ Xoay 90°</button><button type="button" class="btn btn-ghost btn-sm" data-pic="corners">Chỉnh 4 góc</button></div>
           <label>Độ nhạy nét mực<input type="range" name="bias" min="-10" max="10" step="1" value="0"><small>Kéo sang phải khi nét mờ bị sót, sang trái khi nền bẩn bị nhận nhầm.</small></label></details>
-        <div class="pic-two"><label>Số tầng<input type="number" name="floors" min="1" max="40" value="${floors}"></label><label>Hướng Bắc (°)<input type="number" name="north" min="-360" max="360" placeholder="0" value="${north ?? ''}"></label></div>
+        <div class="pic-two">${only ? `<label>Dùng cho<input value="${only}" disabled></label>` : `<label>Số tầng<input type="number" name="floors" min="1" max="40" value="${floors}"></label>`}<label>Hướng Bắc (°)<input type="number" name="north" min="-360" max="360" placeholder="0" value="${north ?? ''}"></label></div>
         <div class="pic-north"><svg viewBox="-20 -20 40 40" width="38" height="38" aria-hidden="true"><circle r="18"/><g><path d="M0 -14L6 11 0 6-6 11Z"/></g></svg><small>Mũi tên Bắc nằm trên ảnh như hình này. Nhập số độ lệch khỏi phương thẳng đứng, theo chiều kim đồng hồ.</small></div>
         <p class="small muted" style="margin:0">Ảnh được đọc ngay trên máy của bạn, không gửi đi đâu.${sample ? ' Ảnh mẫu là <b>mô phỏng</b>.' : ''}</p>
       </div>
@@ -111,8 +111,9 @@ export function openPhoto({ host, canvas, name, width = null, depth = null, nort
   const show = $('.pic-fit canvas');
   const over = $('.pic-fit svg');
   const val = (n) => {
-    const v = Number(String($(`[name="${n}"]`).value).replace(',', '.'));
-    return Number.isFinite(v) && $(`[name="${n}"]`).value !== '' ? v : null;
+    const text = $(`[name="${n}"]`)?.value ?? '';
+    const v = Number(text.replace(',', '.'));
+    return Number.isFinite(v) && text !== '' ? v : null;
   };
 
   const layout = () => {
