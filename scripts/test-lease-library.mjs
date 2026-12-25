@@ -1,5 +1,6 @@
 // Leasing Twin: buildings kept in the browser or sent as a file, floors with their own drawing, where to stand in a unit.
 import assert from 'node:assert/strict';
+import { createStore } from '../src/lease/store.js';
 import { readFileSync } from 'node:fs';
 import { sampleDxf, parseDxf, layerSummary, recognizePlan, analyzeUnit, fitOut, pointInPolygon, distToSeg, viewSpot } from '../src/lease/plan.js';
 import { packBuilding, unpackBuilding, packPlan, unpackPlan, shareData, stack, resizeFloors, assignFloors, floorRange, nextKey, movePlan, alignPlan } from '../src/lease/library.js';
@@ -93,6 +94,17 @@ const none = alignPlan({ ...far, columns: [], northFound: false, northManual: fa
 assert.equal(none.columns, 0);
 near(none.plan.bbox.cx, A.bbox.cx, 1e-6, 'without columns the middles are matched');
 assert.equal(none.plan.north, A.north, 'north comes from the building');
+
+// what would be lost when a floor gets another drawing: entries of the visitor, not the sample layouts
+const st = createStore('test:floors');
+st.seedLayouts?.([{ id: 's1', unit: '02.01', name: 'Mẫu', code: 'x', seats: 4 }]);
+assert.deepEqual(st.floorData(2, ['02.01', '02.02']), { units: 0, layouts: 0, split: false }, 'nothing entered');
+st.setUnit('02.02', { price: 1 });
+st.saveLayout({ unit: '02.01', code: 'y', seats: 5 });
+assert.deepEqual(st.floorData(2, ['02.01', '02.02']), { units: 1, layouts: 1, split: false });
+assert.deepEqual(st.floorData(3, ['03.01']), { units: 0, layouts: 0, split: false }, 'other floors are not touched');
+st.forgetFloor(2, ['02.01', '02.02']);
+assert.deepEqual(st.floorData(2, ['02.01', '02.02']), { units: 0, layouts: 0, split: false }, 'gone after the change');
 
 // standing in a unit: inside it, clear of everything, with a window straight ahead
 let spots = 0;

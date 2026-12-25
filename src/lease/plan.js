@@ -1186,9 +1186,59 @@ export function fitForNeed(plan, unit, need = {}) {
     return true;
   };
   const touches = (a, b) => walls.some((w) => distToSeg(mul(add(a, b), 0.5), w.a, w.b) < w.t / 2 + 0.3);
+  // The open floor as a coarse grid. A room may not cut a part of it (or the entrance) off from the rest, and needs
+  // one side people can get to. The margins leave passages of about 0.9 m.
+  const S = 0.4;
+  const [gx, gy] = [Math.ceil((bb.maxX - bb.minX) / S), Math.ceil((bb.maxY - bb.minY) / S)];
+  const cellAt = (c) => [bb.minX + ((c % gx) + 0.5) * S, bb.minY + (Math.floor(c / gx) + 0.5) * S];
+  const open = want.length ? Array.from({ length: gx * gy }, (_, c) => ((p) => pointInPolygon(p, poly) && !walls.some((w) => distToSeg(p, w.a, w.b) < w.t / 2 + 0.2) && !solids.some((s) => pointInPolygon(p, s) || s.some((q, i) => distToSeg(p, q, s[(i + 1) % s.length]) < 0.35)))(cellAt(c))) : [];
+  const fronts = doors.flatMap((d) => [0.7, -0.7].map((k) => add(d.c, [-d.u[1] * k, d.u[0] * k]))).filter((p) => pointInPolygon(p, poly));
+  const flood = (rects) => {
+    const free = open.map((o, c) => {
+      const p = cellAt(c);
+      return o && !rects.some((r) => p[0] > r[0] - 0.45 && p[0] < r[2] + 0.45 && p[1] > r[1] - 0.45 && p[1] < r[3] + 0.45);
+    });
+    const part = new Int32Array(gx * gy);
+    const sizes = [0];
+    for (let s = 0; s < part.length; s++) {
+      if (!free[s] || part[s]) continue;
+      const id = sizes.length;
+      const todo = [s];
+      part[s] = id;
+      let n = 0;
+      while (todo.length) {
+        const c = todo.pop();
+        n++;
+        for (const k of [c % gx ? c - 1 : -1, (c + 1) % gx ? c + 1 : -1, c - gx, c + gx]) if (k >= 0 && free[k] && !part[k]) {
+          part[k] = id;
+          todo.push(k);
+        }
+      }
+      sizes.push(n);
+    }
+    const main = sizes.indexOf(Math.max(...sizes));
+    const near = (test) => part.some((x, c) => x === main && test(cellAt(c)));
+    return {
+      inMain: (c) => part[c] === main,
+      lost: (sizes.reduce((a, b) => a + b, 0) - sizes[main]) * S * S,
+      doors: fronts.filter((f) => near((p) => len(sub(p, f)) < 0.6)).length,
+      rooms: rects.every((r) => near((p) => {
+        const [dx, dy] = [Math.max(r[0] - p[0], 0, p[0] - r[2]), Math.max(r[1] - p[1], 0, p[1] - r[3])];
+        return (dx ? !dy && dx < 0.95 && p[1] > r[1] + 0.5 && p[1] < r[3] - 0.5 : dy < 0.95 && p[0] > r[0] + 0.5 && p[0] < r[2] - 0.5);
+      })),
+    };
+  };
+  const bare = want.length ? flood([]) : null;
+  const passable = (rects) => {
+    // not in a closed part of the unit, such as a partitioned room drawn without a door
+    const r = rects.at(-1);
+    if (open.some((o, c) => o && !bare.inMain(c) && ((p) => p[0] > r[0] && p[0] < r[2] && p[1] > r[1] && p[1] < r[3])(cellAt(c)))) return false;
+    const f = flood(rects);
+    return f.rooms && f.doors >= bare.doors && f.lost <= bare.lost + 1.5;
+  };
   for (const kind of want) {
     const R = ROOMS[kind];
-    let best = null;
+    const found = [];
     for (const [W, H] of [[R.w, R.d], [R.d, R.w]])
       for (let x0 = bb.minX; x0 + W <= bb.maxX + 1e-6; x0 += 0.5)
         for (let y0 = bb.minY; y0 + H <= bb.maxY + 1e-6; y0 += 0.5) {
@@ -1199,9 +1249,11 @@ export function fitForNeed(plan, unit, need = {}) {
           let score = Math.min(wd, 9);
           for (let i = 0; i < 4; i++) if (touches(corners[i], corners[(i + 1) % 4])) score += 1.5;
           if (placed.some((q) => !overlaps(r, q.rect) && Math.max(r[0], q.rect[0]) <= Math.min(r[2], q.rect[2]) + 0.05 && Math.max(r[1], q.rect[1]) <= Math.min(r[3], q.rect[3]) + 0.05)) score += 1.2;
-          if (best && score <= best.score) continue;
-          if (rectOk(r)) best = { score, rect: r };
+          found.push({ score, rect: r });
         }
+    found.sort((a, b) => b.score - a.score);
+    const taken = placed.map((q) => q.rect);
+    const best = found.find((x) => rectOk(x.rect) && passable([...taken, x.rect]));
     if (best) placed.push({ kind, rect: best.rect });
   }
   const order = Object.keys(DENSITY);
@@ -1351,10 +1403,9 @@ export function blockedBy(obstacles, p, z, vx, vy, tanEl) {
 export const WINDOW_MID = 0.3 + (0.6 + 2.7) / 2; // window centre above floor level (slab + sill..head)
 
 // ---------------------------------------------------------------- standing inside a unit
-// Where to stand to look out along `dir`: some metres back from the glass, with no column or wall in the way.
-// Null when no spot in the unit sees a window that way.
-export function viewSpot(plan, unit, dir) {
-  const poly = unit.poly;
+// What a level look from `p` along the unit vector `d` meets first: look(p, d) -> [distance, 1 for a window or 0].
+// Doorways are open.
+export function sightLines(plan) {
   const segs = [];
   for (const w of plan.walls) segs.push([w.a, w.b, 0]);
   for (const s of [...plan.columns, ...plan.cores]) s.forEach((q, i) => segs.push([q, s[(i + 1) % s.length], 0]));
@@ -1373,6 +1424,14 @@ export function viewSpot(plan, unit, dir) {
     }
     return [t, win];
   };
+  return { segs, look };
+}
+
+// Where to stand to look out along `dir`: some metres back from the glass, with no column or wall in the way.
+// Null when no spot in the unit sees a window that way.
+export function viewSpot(plan, unit, dir) {
+  const poly = unit.poly;
+  const { segs, look } = sightLines(plan);
   const fan = [-32, -24, -16, -8, 0, 8, 16, 24, 32].map((deg) => {
     const [c, s] = [Math.cos(deg * RAD), Math.sin(deg * RAD)];
     return { d: [dir[0] * c - dir[1] * s, dir[0] * s + dir[1] * c], w: deg ? 1 : 1.5 };

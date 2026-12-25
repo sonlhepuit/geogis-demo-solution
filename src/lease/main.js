@@ -16,6 +16,7 @@ import { applyOps, encodeOps, decodeOps, undoable } from './space.js';
 import { createMoneyUI } from './money.js';
 import { createDealUI } from './deals.js';
 import { createBuildings, isBuildingFile } from './buildings.js';
+import { createWalkUI } from './walkui.js';
 
 // ---------------------------------------------------------------- page mode
 // ?embed=1&lang=en&brand=Name&color=%23hex : white-label viewer for the landlord's own website
@@ -822,6 +823,23 @@ function updateCompass() {
   if ($('heading').textContent !== text) $('heading').textContent = text; // runs on every frame of a flight
 }
 scene.controls.addEventListener('change', updateCompass);
+createWalkUI({
+  scene,
+  host: document.querySelector('.stage'),
+  app: {
+    L,
+    esc,
+    toast,
+    plan: () => currentPlan(),
+    units: () => floorUnits(state.floor),
+    unit: () => state.units.get(state.unit) || null,
+    onKey: () => stopTour(),
+    exit() {
+      const u = state.units.get(state.unit);
+      u && u.floor === state.floor ? scene.focusUnit(u) : scene.fitFloor();
+    },
+  },
+});
 
 const currentPlan = () => state.building.plans[scene.current?.key ?? state.planKey] || Object.values(state.building.plans)[0];
 
@@ -1268,7 +1286,7 @@ function renderUnit() {
     ${tips.length ? `<div class="block card-s small">${tips.map((t) => `• ${esc(t)}`).join('<br>')}</div>` : ''}
     <div class="block row gap-s wrap">
       <button class="btn btn-primary btn-sm" id="btn-lead">📅 ${L('Đặt lịch xem / nhận báo giá', 'Book a viewing / get a quote')}</button>
-      <button class="btn btn-ghost btn-sm" id="btn-inside">👁 ${L('Nhìn từ trong ô', 'Inside view')}</button>
+      <button class="btn btn-ghost btn-sm" id="btn-inside">🚶 ${L('Vào trong ô', 'Walk inside')}</button>
       <button class="btn btn-ghost btn-sm" id="btn-link">🔗 ${lay ? L('Gửi link kèm bố trí', 'Copy link with layout') : L('Sao chép link ô', 'Copy link')}</button>
       <button class="btn btn-ghost btn-sm" id="btn-pdf">📄 Brochure PDF</button>
       <button class="btn btn-ghost btn-sm" id="btn-share">🖼 ${L('Ảnh chia sẻ Zalo/Facebook', 'Share image')}</button>
@@ -1283,9 +1301,7 @@ function renderUnit() {
     );
   $('btn-inside').onclick = () => {
     lookOut(u);
-    // phones have no “fit view” button; there “Floor” goes back
-    if ($('btn-fit').offsetParent) toast(L('Kéo chuột để nhìn quanh, lăn để phóng gần. Bấm “Nhìn toàn bộ” để quay lại.', 'Drag to look around, scroll to zoom. Use “Fit view” to go back.'), 'info', 3500);
-    else toast(L('Vuốt để nhìn quanh. Bấm “Tầng” để quay lại.', 'Swipe to look around. Tap “Floor” to go back.'), 'info', 3500);
+    toast(matchMedia('(pointer: coarse)').matches ? L('Chạm vào sàn để đi tới, vuốt để nhìn quanh.', 'Tap the floor to walk, swipe to look around.') : L('Bấm vào sàn để đi tới, kéo để nhìn quanh, lăn chuột để phóng gần.', 'Click the floor to walk, drag to look around, scroll to zoom.'), 'info', 3500);
   };
   $('dens').onclick = (e) => {
     const k = e.target.closest('[data-dens]')?.dataset.dens;
@@ -2149,7 +2165,9 @@ async function runTour() {
     refreshExtras();
     renderToolbar();
     lookOut(target);
-    await step(`<b>${L('Đứng trong ô nhìn ra', 'Stand inside and look out')}</b><span>${L('Khách xem trước không gian, hướng nhìn và ánh sáng trước khi đi xem thực tế.', 'Tenants preview space, outlook and light before a site visit.')}</span>`, 4500);
+    await step(`<b>${L('Bước vào trong ô', 'Step inside')}</b><span>${L('Bấm vào sàn để đi, nhìn quanh như đang ở đó. Trần, đèn, mặt sàn là minh họa.', 'Click the floor to walk and look around as if you were there. Ceiling, lamps and finishes are illustrative.')}</span>`, 2600);
+    scene.walkAhead(5);
+    await step(`<b>${L('Đi tới cửa sổ', 'Walk up to the window')}</b><span>${L('Khách xem trước không gian, hướng nhìn và ánh sáng trước khi đi xem thực tế.', 'Tenants preview space, outlook and light before a site visit.')}</span>`, 4000);
     showTab('unit');
     await step(`<b>${L('Gửi brochure PDF qua Zalo, khách đặt lịch xem ngay trên trang', 'Send a PDF brochure, tenants book a viewing on the page')}</b><span>${L('Mỗi ô có link riêng, ảnh chia sẻ và chi phí đầy đủ.', 'Every unit has its own link, share image and full cost.')}</span>`, 4500);
     // visitors who came by a broker's link do not get to see the broker's or the landlord's side

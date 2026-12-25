@@ -50,12 +50,28 @@ export function createBuildings(app) {
   // the next drawing goes to these floors of the open building instead of becoming a new one
   const target = () => (state.addTo?.id === state.bid && mine() ? state.addTo : null);
 
+  const idsOn = (n, b = state.building) => [...[...b.units.values()].filter((u) => u.floor === n).map((u) => u.id), ...[...b.gone].filter(([, g]) => g.floor === n).map(([id]) => id)];
+  // Another drawing for these floors, or taking them away, throws away what was entered there: ask first.
+  function mayForget(floors, what) {
+    const sum = { units: 0, split: 0, layouts: 0 };
+    const hit = floors.filter((n) => {
+      const d = state.store.floorData(n, idsOn(n));
+      sum.units += d.units;
+      sum.split += d.split ? 1 : 0;
+      sum.layouts += d.layouts;
+      return d.units || d.split || d.layouts;
+    });
+    if (!hit.length) return true;
+    const list = [sum.units && `${sum.units} ô đã nhập giá, trạng thái hoặc hợp đồng`, sum.split && `${sum.split} tầng đã chia hoặc gộp ô`, sum.layouts && `${sum.layouts} bố trí nội thất đã lưu`].filter(Boolean);
+    return confirm(`${what} sẽ xóa dữ liệu đã nhập ở tầng ${hit.join(', ')}:\n\n- ${list.join('\n- ')}\n\nKhông lấy lại được, trừ khi đã xuất tòa nhà ra file. Tiếp tục?`);
+  }
+
   // New plans or floors for the open building. Floors that got another drawing start afresh, the others keep their data.
   function reshape({ plans = plansOf(state.building), floors = state.building.floors, name = state.building.name }, goTo = null) {
     const b = state.building;
     const now = new Map(floors.map((f) => [f.n, f.base ?? f.key]));
     const reset = new Set(b.floors.filter((f) => now.get(f.n) !== f.base).map((f) => f.n));
-    for (const n of reset) state.store.forgetFloor(n, [...[...b.units.values()].filter((u) => u.floor === n).map((u) => u.id), ...[...b.gone].filter(([, g]) => g.floor === n).map(([id]) => id)]);
+    for (const n of reset) state.store.forgetFloor(n, idsOn(n, b));
     const nb = app.make({ name, plans, floors, sample: false, keep: new Map([...b.units].filter(([, u]) => !reset.has(u.floor))) });
     save(nb, state.bid);
     app.show(nb, state.bid, goTo);
@@ -81,7 +97,9 @@ export function createBuildings(app) {
       const [first] = Object.keys(plans);
       const alone = Object.keys(plans).length === 1;
       plans[again.key] = again.key === first ? plan : alignPlan(plan, plans[first]).plan;
-      reshape({ plans, floors: alone ? resizeFloors(b.floors, nFloors) : b.floors }, b.floors.find((f) => f.base === again.key)?.n);
+      let floors = alone ? resizeFloors(b.floors, nFloors) : b.floors;
+      if (!mayForget(b.floors.filter((f) => f.n > floors.length).map((f) => f.n), `Bớt còn ${floors.length} tầng`)) floors = b.floors;
+      reshape({ plans, floors }, b.floors.find((f) => f.base === again.key)?.n);
       return again.key;
     }
     const base = idFor(name);
@@ -209,7 +227,10 @@ export function createBuildings(app) {
     };
     box.querySelector('#mine-n').onchange = (e) => {
       const floors = resizeFloors(state.building.floors, Number(e.target.value));
-      if (floors.length !== state.building.floors.length) reshape({ floors });
+      const had = state.building.floors;
+      const gone = had.filter((f) => f.n > floors.length).map((f) => f.n);
+      if (gone.length && !mayForget(gone, `Bớt còn ${floors.length} tầng`)) return (e.target.value = had.length);
+      if (floors.length !== had.length) reshape({ floors });
     };
     for (const x of box.querySelectorAll('input[type=number]')) x.onfocus = () => setTimeout(() => x.select()); // typing replaces the number
     box.querySelector('#as-from').onchange = () => {
@@ -221,6 +242,8 @@ export function createBuildings(app) {
       if (![from, to].every((x) => Number.isInteger(x) && x >= 1 && x <= MAX_FLOORS)) return toast(`Số tầng phải từ 1 đến ${MAX_FLOORS}.`, 'warn');
       if (to > top && !confirm(`Tòa này đang có ${top} tầng. Thêm lên ${to} tầng?`)) return;
       const key = box.querySelector('#as-key').value;
+      const changed = state.building.floors.filter((f) => f.n >= from && f.n <= to && f.base !== key).map((f) => f.n);
+      if (!mayForget(changed, 'Đổi bản vẽ')) return;
       if (key) return reshape({ floors: assignFloors(state.building.floors, from, to, key) }, from);
       state.addTo = { id: state.bid, from, to };
       app.render();

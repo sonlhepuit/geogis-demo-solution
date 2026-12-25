@@ -191,6 +191,36 @@ details.block summary { cursor: pointer; }
 .link-btn { border: 0; background: none; padding: 0 2px; color: var(--brand); font: inherit; text-decoration: underline; cursor: pointer; }
 .pipe-how > summary { cursor: pointer; font-weight: 600; font-size: 13.5px; margin-bottom: 8px; }
 
+/* inside a floor */
+.walk-card { left: 10px; bottom: 30px; width: 232px; padding: 9px 10px; display: grid; gap: 7px; }
+.walk-card[hidden] { display: none; }
+.walk-card .wk-place { font-size: 14px; }
+.wk-map svg { display: block; width: 100%; max-height: 190px; cursor: pointer; touch-action: manipulation; }
+.wm-unit { fill: var(--surface-2); }
+.wm-unit.on { fill: color-mix(in srgb, var(--brand) 24%, var(--surface-2)); }
+.wm-core { fill: #8e98a6; }
+.wm-wall, .wm-glass { fill: none; stroke: var(--ink-2); stroke-linecap: square; }
+.wm-glass { stroke: #4aa3dc; }
+.wm-me path { fill: #f2a93b; opacity: 0.45; }
+.wm-me circle { fill: #e8712a; stroke: #fff; }
+.wk-floor { display: flex; }
+.wk-floor button { flex: 1; padding: 5px 4px; font-size: 12px; white-space: nowrap; }
+.wk-hint { margin: 0; font-size: 11.5px; line-height: 1.35; }
+.lease.inside .legend, .lease-labels.inside .unit-label, .lease-labels.inside .room-label { display: none !important; }
+.lease.inside .sun-legend { left: auto; right: 10px; bottom: 164px; }
+@media (max-width: 1180px) {
+  .lease.inside .compass .small { display: none; }
+}
+.lease.touring .walk-card { opacity: 0; pointer-events: none; }
+@media (max-width: 860px) {
+  .walk-card { width: 148px; bottom: 10px; padding: 6px 7px; gap: 5px; }
+  .walk-card .wk-place { font-size: 12px; }
+  .walk-card [data-wk] { padding: 3px 7px; font-size: 11.5px; }
+  .wk-map svg { max-height: 104px; }
+  .wk-hint { display: none; }
+  .wk-floor button { font-size: 10.5px; padding: 4px 2px; }
+}
+
 /* soft changes of screen */
 @keyframes lease-in { from { opacity: 0; } }
 .lease .side [data-panel] { animation: lease-in 0.22s ease-out; }

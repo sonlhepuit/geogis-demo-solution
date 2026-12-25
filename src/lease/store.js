@@ -544,6 +544,16 @@ export function createStore(buildingId) {
       persist();
     },
     // a floor got another drawing: what was set for its old units no longer applies
+    // what someone has entered for a floor (sample entries do not count)
+    floorData(floor, ids) {
+      const on = new Set(ids);
+      const real = (l) => on.has(l.unit) && !l.sim;
+      return {
+        units: ids.filter((id) => Object.keys(db.units[id] || {}).length).length,
+        layouts: db.layouts.filter(real).length,
+        split: (db.ops[floor] || []).length > 0,
+      };
+    },
     forgetFloor(floor, ids) {
       delete db.ops[floor];
       const gone = new Set(ids);
