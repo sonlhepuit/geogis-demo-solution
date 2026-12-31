@@ -59,9 +59,19 @@ const M = {
   cabinet: new THREE.MeshStandardMaterial({ color: 0xd9dee5, roughness: 0.6 }),
   leaf: new THREE.MeshStandardMaterial({ color: 0x4f8a4a, roughness: 0.9, flatShading: true }),
   meetTable: new THREE.MeshStandardMaterial({ color: 0x6b4f3a, roughness: 0.5 }),
+  car: new THREE.MeshStandardMaterial({ color: 0x9fb2c6, roughness: 0.35, metalness: 0.4 }),
+  carB: new THREE.MeshStandardMaterial({ color: 0x3d4a5c, roughness: 0.35, metalness: 0.4 }),
+  carC: new THREE.MeshStandardMaterial({ color: 0xb4584a, roughness: 0.35, metalness: 0.4 }),
+  paintLine: new THREE.MeshStandardMaterial({ color: 0xf5f3e6, roughness: 0.9 }),
+  water: new THREE.MeshStandardMaterial({ color: 0x3fa9d6, roughness: 0.08, metalness: 0.2 }),
+  linen: new THREE.MeshStandardMaterial({ color: 0xf1ede4, roughness: 0.95 }),
+  goods: new THREE.MeshStandardMaterial({ color: 0xd9a24a, roughness: 0.8 }),
+  mat: new THREE.MeshStandardMaterial({ color: 0x77a58c, roughness: 0.95 }),
   realRoad: new THREE.MeshStandardMaterial({ color: 0xa3a9b2, roughness: 1, side: THREE.DoubleSide }),
 };
 const SHELL = { color: 0x6b9cc2, opacity: 0.62, painted: 0.06 };
+const TINT = { retail: 0xd9b48a, room: 0x6fb8ab, apartment: 0xb9a9d6, parking: 0x8b939e, amenity: 0xd39bbd }; // facade by use
+const CARS = ['car', 'carB', 'car', 'carC', 'carB'];
 const LINE2D = new THREE.LineBasicMaterial({ color: 0x1b4f8a });
 const ARC = new THREE.LineBasicMaterial({ color: 0x8a5a2b });
 const tileMats = new Map(); // kept: a material that is thrown away takes its shader with it
@@ -507,7 +517,7 @@ export class LeaseScene {
       }
       if (!geoCache.has(f.key)) {
         geoCache.set(f.key, {
-          slab: this.footprintGeom(plan, 0, 0.3, 0.2),
+          slab: this.footprintGeom(plan, 0, 0.3, f.use === 'apartment' ? 1.1 : 0.2), // apartments: a balcony all round
           shell: this.footprintGeom(plan, 0.3, f.h - 0.3, -0.05),
           mullions: this.perimeter(plan, 1.5),
         });
@@ -516,7 +526,7 @@ export class LeaseScene {
       const g = new THREE.Group();
       const slab = new THREE.Mesh(gc.slab, M.slab);
       slab.castShadow = slab.receiveShadow = true;
-      const mat = new THREE.MeshStandardMaterial({ color: SHELL.color, transparent: true, opacity: this.shellOpacity, roughness: 0.06, metalness: 0.55, emissive: 0x000000 });
+      const mat = new THREE.MeshStandardMaterial({ color: TINT[f.use] || SHELL.color, transparent: true, opacity: this.shellOpacity, roughness: 0.06, metalness: 0.55, emissive: 0x000000 });
       const shell = new THREE.Mesh(gc.shell, mat);
       shell.castShadow = true;
       shell.userData.floor = f.n;
@@ -527,9 +537,17 @@ export class LeaseScene {
         mul.setMatrixAt(i, m4);
       });
       g.add(slab, shell, mul);
+      // a wide floor under a narrower one gets a roof terrace
+      const next = building.floors[building.floors.indexOf(f) + 1];
+      const span = (p) => (p.bbox.maxX - p.bbox.minX) * (p.bbox.maxY - p.bbox.minY);
+      if (next && f.elev >= 0 && span(plan) > span(building.plans[next.key]) * 1.2) {
+        const deck = new THREE.Mesh(this.footprintGeom(plan, f.h - 0.05, 0.25, 0.15), M.podium);
+        deck.castShadow = deck.receiveShadow = true;
+        g.add(deck);
+      }
       g.position.set(0, f.elev, 0);
       const r = lit();
-      g.userData = { floor: f.n, shell, baseY: f.elev, lifted: false, open: 0, lit: r < 0.22 ? 0.05 : 0.45 + lit() * 0.6, hl: false };
+      g.userData = { floor: f.n, shell, baseY: f.elev, lifted: false, open: 0, lit: f.use === 'parking' ? 0.12 : r < 0.22 ? 0.05 : 0.45 + lit() * 0.6, tint: TINT[f.use] || SHELL.color, hl: false };
       root.add(g);
       this.floorObjs.set(f.n, g);
     }
@@ -777,6 +795,7 @@ export class LeaseScene {
   // ---------------------------------------------------------------- modes
   showBuilding() {
     this.mode = 'building';
+    this.world.visible = true;
     this.current = null;
     this.clearExtras();
     for (const d of this.detail.values()) d.group.visible = false;
@@ -789,7 +808,9 @@ export class LeaseScene {
     const b = Object.values(this.building?.plans || {})[0]?.bbox;
     const size = b ? Math.max(b.maxX - b.minX, b.maxY - b.minY) : 40;
     const h = Math.max(this.height || 60, size * 1.6);
-    this.flyTo(new THREE.Vector3(0, (this.height || 60) * 0.42, 0), new THREE.Vector3(h * 1.25, h * 0.8, h * 1.45));
+    // on a narrow screen the toolbar takes a third of the picture: aim higher and stand further back
+    const [aim, k] = this.camera.aspect < 1.1 ? [0.72, 1.3] : [0.53, 1];
+    this.flyTo(new THREE.Vector3(0, (this.height || 60) * aim, 0), new THREE.Vector3(h * 1.42 * k, h * 0.98 * k, h * 1.65 * k));
   }
 
   // Floors above `n` fly up and fade out ("peeling" the building open); the others come back down.
@@ -813,7 +834,7 @@ export class LeaseScene {
       send(g, fn > n, g.userData.baseY, 26 + (fn - n) * 3.2, (open) => {
         g.visible = open < 1 && fn !== this.current?.n;
         g.userData.shell.material.opacity = this.shellOpacity * (1 - open);
-        g.children[0].visible = g.children[2].visible = open < 0.6;
+        g.children.forEach((c, i) => i !== 1 && !this.blocks.has(c.userData.unit) && (c.visible = open < 0.6));
       });
     // the roof leaves with the upper floors, otherwise it hides the open floor from above
     if (this.roof) send(this.roof, Number.isFinite(n), 0, 80, (open) => (this.roof.visible = open < 0.6));
@@ -827,6 +848,7 @@ export class LeaseScene {
     const before = this.current;
     const changed = before?.n !== n;
     this.mode = 'floor';
+    this.world.visible = f.elev >= 0; // a basement cannot be seen through the ground
     this.current = f;
     this.clearExtras();
     this.grid = null;
@@ -1260,8 +1282,72 @@ export class LeaseScene {
       for (const x of [-0.8, 0, 0.8]) box(0.78, 1.15, 0.44, M.cabinet, x, 0.58, 0);
       plant(-0.8, 0, 1.15);
       plant(0.8, 0, 1.15);
+    } else {
+      // fittings of parking floors, shops, apartments and amenities; W across, D deep in their own directions
+      const quarter = (r.r || 0) % 2 === 1;
+      const [W, D] = quarter ? [y1 - y0, x1 - x0] : [x1 - x0, y1 - y0];
+      if (r.kind === 'car' || r.kind === 'bay') {
+        for (const s of [-1, 1]) box(0.08, 0.02, D, M.paintLine, s * 1.26, 0.02, 0).castShadow = false;
+        if (r.kind === 'car') {
+          const paint = M[CARS[Math.abs(Math.round(x0 * 7 + y0 * 3)) % CARS.length]];
+          box(1.8, 0.62, 4.3, paint, 0, 0.6, 0);
+          box(1.6, 0.52, 2.2, M.screen, 0, 1.15, -0.2);
+          for (const f2 of [-1.35, 1.35]) box(1.84, 0.6, 0.6, M.chair, 0, 0.31, f2);
+        }
+      } else if (r.kind === 'bike') {
+        box(0.16, 0.5, 1.5, M[CARS[Math.abs(Math.round(x0 * 5 + y0)) % CARS.length]], 0, 0.55, 0);
+        box(0.12, 0.5, 1.7, M.chair, 0, 0.26, 0);
+        box(0.55, 0.05, 0.06, M.chair, 0, 0.98, 0.5);
+      } else if (r.kind === 'counter') {
+        box(W, 0.95, D, M.accent, 0, 0.48, 0);
+        box(W + 0.1, 0.05, D + 0.1, M.desk, 0, 0.97, 0);
+        box(0.35, 0.3, 0.05, M.screen, 0.5, 1.15, 0);
+      } else if (r.kind === 'shelf') {
+        box(W, 1.35, 0.06, M.cabinet, 0, 0.68, 0);
+        for (const y of [0.25, 0.65, 1.05]) box(W, 0.04, D, M.cabinet, 0, y, 0);
+        for (const [x, y] of [[-0.5, 0.42], [0.35, 0.42], [-0.2, 0.82], [0.55, 0.82], [0, 1.22]]) box(0.4, 0.26, D * 0.8, x < 0 ? M.goods : M.sofa, x, y, 0);
+      } else if (r.kind === 'bed') {
+        box(W, 0.3, D, M.meetTable, 0, 0.16, 0);
+        box(W - 0.06, 0.22, D - 0.1, M.linen, 0, 0.42, 0);
+        box(W, 0.95, 0.08, M.meetTable, 0, 0.48, D / 2);
+        for (const s of [-0.36, 0.36]) box(0.6, 0.12, 0.38, M.linen, s, 0.58, D / 2 - 0.35);
+        box(W - 0.02, 0.06, D * 0.5, M.sofa, 0, 0.55, -D / 4 + 0.05);
+      } else if (r.kind === 'kitchen') {
+        box(W, 0.88, D, M.cabinet, 0, 0.44, 0);
+        box(W, 0.04, D + 0.02, M.meetTable, 0, 0.9, 0);
+        box(0.5, 0.02, 0.4, M.screen, 0.3, 0.93, 0);
+      } else if (r.kind === 'dining') {
+        box(1.1, 0.05, 0.8, M.meetTable, 0, 0.74, 0);
+        box(0.1, 0.72, 0.1, M.meetTable, 0, 0.36, 0);
+        for (const [x, f2] of [[-0.3, 0.6], [0.3, 0.6], [-0.3, -0.6], [0.3, -0.6]]) box(0.4, 0.45, 0.4, M.chair, x, 0.23, f2);
+      } else if (r.kind === 'couch') {
+        box(W, 0.4, D, M.sofa, 0, 0.22, 0);
+        box(W, 0.4, 0.2, M.sofa, 0, 0.6, D / 2 - 0.1);
+      } else if (r.kind === 'treadmill') {
+        box(W, 0.18, D, M.chair, 0, 0.1, 0);
+        box(W, 0.06, 0.1, M.chair, 0, 1.2, D / 2 - 0.1);
+        for (const s of [-1, 1]) box(0.06, 1.1, 0.06, M.roomFrame, s * (W / 2 - 0.05), 0.65, D / 2 - 0.1);
+      } else if (r.kind === 'bench') {
+        box(0.35, 0.12, D, M.chair, 0, 0.45, 0);
+        box(1.2, 0.05, 0.05, M.roomFrame, 0, 1.05, D / 2 - 0.3);
+        for (const s of [-1, 1]) box(0.08, 0.3, 0.3, M.chair, s * 0.6, 1.05, D / 2 - 0.3);
+      } else if (r.kind === 'pool') {
+        box(W, 0.22, D, M.cabinet, 0, 0.11, 0);
+        box(W - 0.6, 0.02, D - 0.6, M.water, 0, 0.24, 0).castShadow = false;
+      } else if (r.kind === 'mat') {
+        box(W, 0.02, D, M.mat, 0, 0.02, 0).castShadow = false;
+        for (let i = 0; i < 5; i++) box(0.7, 0.03, 1.7, i % 2 ? M.sofa : M.accent, -W / 2 + 1.2 + i * 1.6, 0.05, 0).castShadow = false;
+      }
     }
     g.add(o);
+    if (r.tag) {
+      const el = document.createElement('div');
+      el.className = 'room-label';
+      el.textContent = r.tag;
+      const lab = new CSS2DObject(el);
+      lab.position.set(cx, f.elev + 2.2, cz);
+      g.add(lab);
+    }
   }
 
   // look almost straight down on one unit: for arranging furniture (`low`, `top` = shares of the view covered by toolbars)
@@ -1642,7 +1728,7 @@ export class LeaseScene {
       const mat = g.userData.shell.material;
       if (g.userData.hl) continue;
       mat.emissive.setHex(0xffd08a).multiplyScalar(k * g.userData.lit * 1.15);
-      mat.color.setHex(SHELL.color).multiplyScalar(1 - 0.8 * k);
+      mat.color.setHex(g.userData.tint).multiplyScalar(1 - 0.8 * k);
     }
     M.podiumGlass.emissive.setHex(0xffc88a).multiplyScalar(k * 0.7);
     M.context.emissive.setHex(0x2a3550).multiplyScalar(k * 0.6);

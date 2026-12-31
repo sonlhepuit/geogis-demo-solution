@@ -158,6 +158,13 @@ export function createStore(buildingId) {
       persist();
     },
 
+    // ---- running the building (desk.js): viewings, invoices, repairs, services…; null until first used
+    svc: () => db.svc || null,
+    setSvc(d) {
+      db.svc = d;
+      persist();
+    },
+
     // ---- deals: offer -> counter-offers -> agreed -> signed. One round per message, newest last.
     assume: () => ({ ...ASSUME, ...(api.settings().assume || {}) }),
     deals: ({ unit, partner, open } = {}) => db.deals.filter((d) => (!unit || d.unit === unit) && (!partner || d.partner === partner) && (!open || OPEN_DEALS.includes(d.status))).sort((a, b) => b.ts - a.ts),
@@ -537,6 +544,10 @@ export function createStore(buildingId) {
       db.leads = db.leads.filter((l) => !l.sim);
       db.clients = db.clients.filter((c) => !c.sim);
       db.holds = db.holds.filter((h) => !h.sim);
+      if (db.svc) {
+        for (const [k, v] of Object.entries(db.svc)) if (Array.isArray(v)) db.svc[k] = v.filter((x) => !x.sim);
+        db.svc.simCommissions = [];
+      }
       persist();
     },
     reset() {

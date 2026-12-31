@@ -309,8 +309,9 @@ export function samplePlanSpec(type = 'A') {
 
 const DOOR_W = { DOOR_D12: 1.2, DOOR_S09: 0.9 };
 
+// `type`: one of the letters above, or a drawing description of the same shape (towers.js)
 export function sampleDxf(type = 'A') {
-  const s = samplePlanSpec(type);
+  const s = typeof type === 'string' ? samplePlanSpec(type) : type;
   const d = new DxfWriter(1000);
   d.g(0, 'SECTION');
   d.g(2, 'HEADER');
@@ -412,7 +413,7 @@ export function sampleDxf(type = 'A') {
   for (const r of s.rooms) d.text('A-ANNO', [r.p[0] - 1, r.p[1]], 0.3, r.name);
   for (const t of s.texts) d.text('A-ANNO', t.p, t.h, t.s);
   d.insert('A-ANNO', 'NORTH', [s.W + 4, s.H - 3], s.north);
-  d.text('A-ANNO', [0, -2.2], 0.6, `MAT BANG TANG DIEN HINH - KIEU ${type} (BAN VE MO PHONG)`);
+  d.text('A-ANNO', [0, -2.2], 0.6, `MAT BANG TANG DIEN HINH - KIEU ${s.type} (BAN VE MO PHONG)`);
   d.g(0, 'ENDSEC');
   d.g(0, 'EOF');
   return d.out.join('\n') + '\n';
@@ -1282,13 +1283,18 @@ export function fillDesks(plan, unit, density = 'std', rects = []) {
 
 // Monthly cost of a unit (simulated tariff): rent + service charge + parking + VAT, deposit in months.
 export const COST = { service: 95000, vat: 0.1, car: 1500000, bike: 120000, deposit: 3 };
-export function leaseCost(unit, { people = 0, cars } = {}) {
+// other uses than offices have their own service charge and VAT (made-up tariffs)
+const USE_COST = { retail: { service: 130000 }, room: { service: 0 }, apartment: { service: 16500, vat: 0, cars: 1, bikes: 2 } };
+export const costOf = (unit, tariff = {}) => ({ ...COST, ...tariff, ...(USE_COST[unit?.use] || {}) });
+// tariff: { car, bike } of the building, when it has its own
+export function leaseCost(unit, { people = 0, cars, tariff } = {}) {
+  const C = costOf(unit, tariff);
   const rent = unit.price * unit.area;
-  const service = COST.service * unit.area;
-  const nCars = cars ?? Math.max(1, Math.round(unit.area / 100));
-  const nBikes = Math.round(people * 0.6);
-  const parking = nCars * COST.car + nBikes * COST.bike;
-  const vat = (rent + service) * COST.vat;
+  const service = C.service * unit.area;
+  const nCars = cars ?? C.cars ?? Math.max(1, Math.round(unit.area / 100));
+  const nBikes = C.bikes ?? Math.round(people * 0.6);
+  const parking = nCars * C.car + nBikes * C.bike;
+  const vat = (rent + service) * C.vat;
   const total = rent + service + parking + vat;
   return { rent, service, parking, nCars, nBikes, vat, total, deposit: (rent + service) * COST.deposit, perPerson: people ? total / people : null };
 }

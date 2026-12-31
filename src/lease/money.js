@@ -4,6 +4,7 @@
 import { toast, esc, fmt, downloadBlob } from '../shared/layout.js';
 import { fitOut, fitForNeed } from './plan.js';
 import { splitOptions, splitMany, bestSplit, applySplit, applyMerge, neighbours, sharedEdges, undoable } from './space.js';
+import { isOffice } from './towers.js';
 import { ASSUME, EXPIRY, breakEven, demand, evaluate, expiryKey, forecast, lastEnd, leaseEnd, monthOf, monthText, monthsLeft, parseDate, readRentRoll, rentOf, rentRoll, rentRollCsv, suits, tasks, waitMonths } from './finance.js';
 
 const PART_COLORS = ['#2a78d6', '#d9731a', '#0a9a7c', '#6a4ce2', '#c98500', '#d0457a'];
@@ -248,7 +249,7 @@ export function createMoneyUI(app) {
     if (!many.has(k)) many.set(k, [3, 4, 5, 6].map((n) => splitMany(planOf(u), u.label, n)).filter(Boolean));
     return many.get(k);
   };
-  const others = (...ids) => units().filter((x) => x.status === 'vacant' && !ids.includes(x.id)).map((x) => x.area);
+  const others = (...ids) => units().filter((x) => isOffice(x) && x.status === 'vacant' && !ids.includes(x.id)).map((x) => x.area);
   const works = (s, area, a) => s.wall * a.wall + (s.newDoors + s.moved.length) * a.door + area * a.fit;
 
   // every way to fill the space, valued over the same period
@@ -259,7 +260,7 @@ export function createMoneyUI(app) {
     // how long this size has been standing empty: the unit's own history, or that of similar units for a new size
     const age = (x) => Math.max(0, now() - (x.vacantSince ?? now()));
     const similar = (area) => {
-      const free = units().filter((x) => x.status === 'vacant' && !x.parents);
+      const free = units().filter((x) => isOffice(x) && x.status === 'vacant' && !x.parents);
       const near = free.filter((x) => x.area > area * 0.75 && x.area < area * 1.33);
       const s = (near.length ? near : free).map(age); // no unit of that size on offer: the building's average
       return s.length ? s.reduce((p, q) => p + q, 0) / s.length : 0;
@@ -435,7 +436,7 @@ export function createMoneyUI(app) {
   function findSpace(need) {
     const out = [];
     const seen = new Set();
-    const free = units().filter((u) => u.status === 'vacant');
+    const free = units().filter((u) => isOffice(u) && u.status === 'vacant');
     const want = need.people * A().m2pp;
     for (const u of free.filter((x) => x.area > want * 1.35).sort((a, b) => a.area - b.area)) {
       const k = `${u.key}|${u.label}`;
@@ -500,7 +501,7 @@ export function createMoneyUI(app) {
     const left = u.was && u.status === 'vacant' ? `<div class="lay-draft small"><span>${esc(u.was.tenant || 'Khách cũ')} đã trả mặt bằng, mỗi tháng hụt <b>${big(u.was.monthly)}</b></span><button class="btn btn-ghost btn-sm" data-m="stay" data-id="${esc(u.id)}">↶ Hoàn tác</button></div>` : '';
     const open = store().deals({ unit: u.id, open: true });
     const deals = open.length ? `<div class="block card-s row between gap-s"><span class="small">Có ${open.length} thương vụ đang chạy cho ô này</span><button class="btn btn-primary btn-sm" data-m="deal" data-id="${esc(open[0].id)}">Mở</button></div>` : '';
-    return undo + left + deals + (u.status === 'vacant' ? planCard(u) : '');
+    return undo + left + deals + (u.status === 'vacant' && isOffice(u) ? planCard(u) : '');
   }
   function wireUnit(host, u) {
     if (ui.whatIf && ui.whatIf !== u.id) ui.whatIf = null;
@@ -570,6 +571,7 @@ export function createMoneyUI(app) {
     const u = state.units.get(id);
     if (!u) return;
     app.selectUnit(id, { fly: true });
+    if (!isOffice(u)) return; // splitting and desk counts only make sense for offices
     ui.whatIf = u.status === 'leased' ? id : null;
     const P = planState(u);
     if (at?.axis != null) P.split = P.splits.find((s) => s.axis === at.axis && s.at === at.at) || P.split;
@@ -650,7 +652,7 @@ export function createMoneyUI(app) {
   // the unit where splitting helps most, for the guided tour
   function showcase() {
     const list = units()
-      .filter((u) => u.status === 'vacant' && !store().deals({ unit: u.id, open: true }).length)
+      .filter((u) => isOffice(u) && u.status === 'vacant' && !store().deals({ unit: u.id, open: true }).length)
       .sort((a, b) => b.area - a.area)
       .slice(0, 8)
       .map((u) => ({ u, o: compare(u, planState(u)).opts.find((x) => x.key === 'split') }))

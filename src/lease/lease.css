@@ -36,6 +36,8 @@
 .stk-cell.dim { opacity: 0.22; }
 .stk-cell.sel { outline: 2.5px solid #0fb5c2; outline-offset: 1px; }
 .stk-cell.pod { flex: 1; background: var(--surface-2); color: var(--muted); cursor: default; text-align: center; }
+.stk-cell.shared { flex: 1; background: color-mix(in srgb, var(--use) 16%, var(--surface)); color: var(--ink-2); text-align: left; padding-left: 8px; }
+.stk-fl.use { box-shadow: inset 4px 0 0 var(--use); }
 .stk-cell:hover:not(.pod) { filter: brightness(1.1); }
 .pipe-steps { list-style: none; counter-reset: s; padding: 0; margin: 0; display: grid; gap: 6px; }
 .pipe-steps li { counter-increment: s; position: relative; padding: 6px 10px 6px 38px; background: var(--surface-2); border-radius: var(--radius-s); font-size: 13px; display: flex; flex-direction: column; }

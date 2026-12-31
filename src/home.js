@@ -28,6 +28,8 @@ $('hx-stats').innerHTML = stats.map(([v, l]) => `<div><dt data-count="${typeof v
 const SLIDES = [
   { img: 'shots/lighting-3d.jpg', title: 'Smart Lighting Twin · bản đồ 3D', sub: '1.500 đèn, tủ điện, cảnh báo nhấp nháy theo thời gian thực', href: 'demos/lighting/', url: 'demos/lighting · 3D' },
   { img: 'shots/lighting-field.jpg', title: 'Giao việc & lộ trình cho thợ', sub: 'Gợi ý thợ gần nhất, dẫn đường, check-in tại hiện trường', href: 'demos/lighting/', url: 'demos/lighting · app thợ' },
+  { img: 'shots/lease-tower.jpg', title: 'Leasing Twin · tổ hợp 32 tầng nhiều công năng', sub: 'Hầm xe, cửa hàng, văn phòng trọn gói, văn phòng, tiện ích và căn hộ trong một mô hình (mô phỏng)', href: 'demos/lease/#b=m1', url: 'demos/lease · nhiều công năng' },
+  { img: 'shots/lease-ops.jpg', title: 'Leasing Twin · vận hành sau khi ký', sub: 'Bàn giao, hóa đơn, công nợ, điện nước, sự cố và dịch vụ thêm; khách có trang riêng (mô phỏng)', href: 'demos/lease/#b=m1', url: 'demos/lease · nhiều công năng' },
   { img: 'shots/lease-money.jpg', title: 'Leasing Twin · ô trống đang làm mất bao nhiêu tiền', sub: 'Hợp đồng sắp hết hạn tô ngay trên 3D, dòng tiền 12 tháng, việc nên làm trước (mô phỏng)', href: 'demos/lease/', url: 'demos/lease · dòng tiền' },
   { img: 'shots/lease-split.jpg', title: 'Leasing Twin · khách lớn trả sàn, chia lại ngay trên 3D', sub: 'So bằng tiền: chờ, giảm giá, tặng tháng miễn phí hay chia thành 2 đến 6 ô (mô phỏng)', href: 'demos/lease/', url: 'demos/lease · phương án' },
   { img: 'shots/lease-photo.jpg', title: 'Leasing Twin · chụp tờ mặt bằng, có ngay 3D', sub: 'Không cần file CAD: nắn thẳng ảnh, tìm tường, cửa, phòng rồi dựng 3D trên trình duyệt (ảnh mẫu mô phỏng)', href: 'demos/lease/', url: 'demos/lease · bản vẽ' },

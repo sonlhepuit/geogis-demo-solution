@@ -23,9 +23,12 @@
         </div>
         <div class="tabs" role="tablist">
           <button data-tab="overview" role="tab" data-en="Building">Tòa nhà</button>
+          <button data-tab="city" role="tab" data-en="All buildings">Các tòa</button>
           <button data-tab="unit" role="tab" data-en="Unit">Ô thuê</button>
           <button data-tab="money" role="tab" data-en="Cash flow">Dòng tiền</button>
           <button data-tab="deals" role="tab" data-en="Deals">Chốt thuê</button>
+          <button data-tab="ops" role="tab" data-en="Operations">Vận hành</button>
+          <button data-tab="home" role="tab" data-en="My space">Của tôi</button>
           <button data-tab="admin" role="tab" data-en="Admin">Quản trị</button>
           <button data-tab="pipe" role="tab" data-en="Drawing → 3D">Bản vẽ</button>
           <button data-tab="broker" role="tab" data-en="My desk">Bàn làm việc</button>
@@ -33,6 +36,9 @@
         </div>
         <div class="side-body">
           <div data-panel="overview" id="p-overview"></div>
+          <div data-panel="city" hidden id="p-city"></div>
+          <div data-panel="ops" hidden id="p-ops"></div>
+          <div data-panel="home" hidden id="p-home"></div>
           <div data-panel="unit" hidden id="p-unit"></div>
           <div data-panel="money" hidden id="p-money"></div>
           <div data-panel="deals" hidden id="p-deals"></div>
