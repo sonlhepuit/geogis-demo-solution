@@ -14,13 +14,14 @@ import { createPartnerUI } from './broker.js';
 import { loadContext } from './osm.js';
 import { EXPIRY, monthOf, seedLease, settle } from './finance.js';
 import { applyOps, encodeOps, decodeOps, undoable } from './space.js';
-import { createMoneyUI } from './money.js';
+import { big, createMoneyUI } from './money.js';
 import { createDealUI } from './deals.js';
 import { createBuildings, isBuildingFile } from './buildings.js';
 import { createWalkUI } from './walkui.js';
 import { createDesk } from './desk.js';
 import { createExploreUI } from './explore.js';
 import { createServiceUI } from './service.js';
+import { createTours } from './tours.js';
 import { BUILDINGS, USES, askingRent, floorCode, floorText, floorsOf, hasDesks, infoOf, planOfType, resourcesOf, tenantName, useLabel } from './towers.js';
 
 // ---------------------------------------------------------------- page mode
@@ -906,7 +907,31 @@ function showTab(id) {
   showTabRaw(id);
   tabShown(id);
 }
+// The landlord has many screens: five groups on top, the screens of the open group below. Other roles need no groups.
+const GROUPS = [
+  { id: 'space', name: 'Mặt bằng', en: 'Space', tabs: ['overview', 'unit', 'city'] },
+  { id: 'money', name: 'Dòng tiền', en: 'Cash flow', tabs: ['money'] },
+  { id: 'let', name: 'Cho thuê', en: 'Leasing', tabs: ['deals', 'admin'] },
+  { id: 'ops', name: 'Vận hành', en: 'Operations', tabs: ['ops'] },
+  { id: 'set', name: 'Thiết lập', en: 'Set-up', tabs: ['pipe', 'pkg'] },
+];
+const lastTab = {}; // the screen last open in each group
+function drawGroups() {
+  const on = state.role === 'owner' && !EMBED;
+  $('groups').hidden = !on;
+  const cur = GROUPS.find((g) => g.tabs.includes(activeTab)) || GROUPS[0];
+  document.querySelectorAll('.side .tabs [data-tab]').forEach((b) => (b.hidden = !tabAllowed(b.dataset.tab) || (on && !cur.tabs.includes(b.dataset.tab))));
+  document.querySelector('.side .tabs').hidden = on && cur.tabs.length < 2;
+  if (!on) return;
+  lastTab[cur.id] = activeTab;
+  $('groups').innerHTML = GROUPS.map((g) => `<button type="button" data-group="${g.id}" aria-pressed="${g === cur}">${L(g.name, g.en)}</button>`).join('');
+}
+$('groups').addEventListener('click', (e) => {
+  const g = GROUPS.find((x) => x.id === e.target.closest('[data-group]')?.dataset.group);
+  if (g) showTab(lastTab[g.id] || g.tabs[0]);
+});
 function tabShown(id) {
+  drawGroups();
   if (id === 'admin') renderAdmin();
   if (id === 'broker') renderBroker();
   renderNew(id);
@@ -930,7 +955,7 @@ const ROLE_TABS = { owner: ['overview', 'city', 'unit', 'money', 'deals', 'ops',
 const tabAllowed = (id) => ROLE_TABS[state.role].includes(id) && !(EMBED && ['city', 'home'].includes(id));
 function applyRole() {
   document.body.dataset.role = state.role;
-  document.querySelectorAll('.side .tabs [data-tab]').forEach((b) => (b.hidden = !tabAllowed(b.dataset.tab)));
+  drawGroups();
   document.querySelectorAll('#role [data-role]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.role === state.role)));
 }
 function setRole(role) {
@@ -2169,142 +2194,107 @@ $('play-day').addEventListener('click', () => {
 });
 
 // ---------------------------------------------------------------- guided tour (for sales presentations)
-const caption = (text) => {
-  $('caption').hidden = !text;
-  if (text) $('caption').innerHTML = text;
-};
-function stopTour() {
-  if (!state.tour) return;
-  state.tour.alive = false;
-  state.playing = false;
-  scene.controls.autoRotate = false;
-  caption(null);
-  document.body.classList.remove('touring');
-  const back = state.tour.role;
-  if (state.tour.furnishing) furnish?.close('cancel'); // the tour's layout is a demonstration, not saved
-  state.tour = null;
-  if (back && back !== state.role) tourRole(back);
-  renderToolbar();
-}
-// show another role's screen during the tour; the visitor's own role comes back afterwards
+// show another role's screen during a tour; the visitor's own role comes back afterwards
 function tourRole(role) {
+  if (role === state.role) return;
   state.role = role;
   applyRole();
   applyPaint();
   renderAll();
   if (!tabAllowed(activeTab)) showTab(state.unit ? 'unit' : 'overview');
 }
-scene.onInteract = stopTour;
-document.addEventListener('keydown', (e) => e.key === 'Escape' && stopTour());
-
-async function runTour() {
-  furnish?.close();
-  const T = { alive: true, role: state.role, furnishing: false };
-  state.tour = T;
-  document.body.classList.add('touring');
-  renderToolbar();
-  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-  const step = async (text, ms) => {
-    if (!T.alive) throw new Error('stop');
-    caption(text);
-    await wait(ms);
-    if (!T.alive) throw new Error('stop');
-  };
-  try {
-    state.sunMapOn = false;
-    state.needOn = false;
-    state.hour = 15;
-    $('hour').value = '15';
-    goBuilding();
-    showTab('overview');
-    scene.controls.autoRotate = true;
-    await step(`<b>${esc(state.building.name)}</b><span>${L('Mặt bằng từng tầng được dựng tự động từ bản vẽ 2D (DXF/PDF), không cần mô hình BIM. Nhà xung quanh lấy từ OpenStreetMap.', 'Every floor is built automatically from 2D drawings (DXF/PDF), no BIM model needed. Surroundings come from OpenStreetMap.')}</span>`, 5000);
-    scene.controls.autoRotate = false;
-    const home = [...state.units.values()].find((u) => u.floor === state.building.demoFloor && signOf(u));
-    if (home) {
-      goFloor(home.floor);
-      await step(`<b>${L(`Tầng ${home.floor}: ${esc(signOf(home))} thuê trọn tầng`, `Floor ${home.floor}: ${esc(signOf(home))} rents the whole floor`)}</b><span>${fmt(home.area)} m² · ${getFit(home).seats} ${L('chỗ ngồi. Hợp đồng và bố trí nội thất là mô phỏng.', 'seats. Contract and furniture are simulated.')}</span>`, 5500);
-      goBuilding();
-    }
-    // tenant brief -> matching units
-    state.need = { ...state.need, people: 30, meeting: 1, pantry: true, budget: 0, facing: '' };
+const tours = createTours({
+  state,
+  scene,
+  money,
+  big,
+  L: (vi, en) => L(vi, en),
+  role: tourRole,
+  allowed: () => !EMBED, // the other buildings and the tenant's own page do not exist in the embedded viewer
+  showTab: (t) => showTab(t),
+  openOps: (k) => service.openTab(k),
+  goBuilding,
+  selectUnit: (id) => selectUnit(id),
+  search() {
     renderOverview();
     runNeedSearch();
-    await step(`<b>${L('Khách cần chỗ cho 30 người, 1 phòng họp, pantry', 'A tenant needs 30 desks, a meeting room and a pantry')}</b><span>${L('Hệ thống xếp thử mặt bằng cho mọi ô trống; tầng có ô phù hợp sáng lên.', 'Every vacant unit is test-fitted; floors with a match light up.')}</span>`, 4200);
-    const best = (state.needResults || []).find((r) => r.fits) || (state.needResults || [])[0];
-    const target = best ? best.u : [...state.units.values()][0];
-    goFloor(target.floor);
-    await step(`<b>${L('Tầng', 'Floor')} ${target.floor}</b><span>${L('Các tầng phía trên được bóc ra; tường, cửa, cửa sổ, cột, lõi đúng như bản vẽ.', 'Upper floors peel away; walls, doors, windows, columns and core follow the drawing.')}</span>`, 4000);
-    state.needOn = true;
-    selectUnit(target.id);
-    const fit = getFit(target);
-    const a = analysis(target);
-    const cost = leaseCost(target, { people: state.need.people, tariff: tariffNow() });
-    await step(`<b>${L('Ô', 'Unit')} ${esc(target.id)} · ${fmt(target.area)} m²${hasDesks(target) ? ` · ${fit.seats} ${L('chỗ', 'desks')}` : ` · ${useLabel(target.use, state.lang)}`}${fit.rooms.length ? ` + ${fit.rooms.length} ${L('phòng', 'rooms')}` : ''}</b><span>${L('Nhìn về', 'Looks')} ${esc(a.facing.map(([d]) => cmp(d)).join(', ') || '—')} · ≈ ${fmtMoney(cost.total)}/${L('tháng gồm phí, VAT', 'month all-in')}.</span>`, 5000);
-    // furniture: blocks find their own place, desks underneath make way
-    await openFurniture();
-    if (!T.alive) throw new Error('stop');
-    if (furnish) {
-      T.furnishing = true;
-      await step(`<b>${L('Khách và môi giới tự kê thử nội thất', 'Tenants and brokers try their own layout')}</b><span>${L('Kéo thả bàn, phòng họp, pantry ngay trên mặt bằng; số chỗ và chỗ đặt sai được tính lại tức thì.', 'Drag desks, meeting rooms and a pantry onto the floor; seats and conflicts update at once.')}</span>`, 2600);
-      for (const k of ['reception', 'sofa', 'phone']) {
-        furnish?.add(k);
-        await wait(1100);
-        if (!T.alive) throw new Error('stop');
-      }
-      await wait(1200);
-      if (!T.alive) throw new Error('stop');
-      furnish?.close('cancel');
-      T.furnishing = false;
-    }
-    state.sunMapOn = true;
+  },
+  openFurniture,
+  furnish: () => furnish,
+  lookOut,
+  playDay,
+  reveal,
+  picks: () => explore.picks(),
+  setPicks: (l) => explore.setPicks(l),
+  staff: (id) => service.actAs(id),
+  toolbar: renderToolbar,
+  sun(on) {
+    if (state.sunMapOn === on) return;
+    state.sunMapOn = on;
     refreshExtras();
     renderToolbar();
-    caption(`<b>${L('Nắng trong một ngày', 'Sunlight through the day')}</b><span>${L('Màu trên sàn là số giờ nắng trực tiếp tại từng chỗ ngồi, đã tính bóng của nhà lân cận.', 'Floor colour = hours of direct sun per desk, including shade from neighbouring buildings.')}</span>`);
-    state.hour = 7;
-    if (!(await playDay({ from: 7, to: 17.5, ms: 9000 })) || !T.alive) throw new Error('stop');
-    state.sunMapOn = false;
-    refreshExtras();
-    renderToolbar();
-    lookOut(target);
-    await step(`<b>${L('Bước vào trong ô', 'Step inside')}</b><span>${L('Bấm vào sàn để đi, nhìn quanh như đang ở đó. Trần, đèn, mặt sàn là minh họa.', 'Click the floor to walk and look around as if you were there. Ceiling, lamps and finishes are illustrative.')}</span>`, 2600);
-    scene.walkAhead(5);
-    await step(`<b>${L('Đi tới cửa sổ', 'Walk up to the window')}</b><span>${L('Khách xem trước không gian, hướng nhìn và ánh sáng trước khi đi xem thực tế.', 'Tenants preview space, outlook and light before a site visit.')}</span>`, 4000);
-    showTab('unit');
-    await step(`<b>${L('Gửi brochure PDF qua Zalo, khách đặt lịch xem ngay trên trang', 'Send a PDF brochure, tenants book a viewing on the page')}</b><span>${L('Mỗi ô có link riêng, ảnh chia sẻ và chi phí đầy đủ.', 'Every unit has its own link, share image and full cost.')}</span>`, 4500);
-    // visitors who came by a broker's link do not get to see the broker's or the landlord's side
-    if (!EMBED && T.role !== 'tenant') {
-      tourRole('broker');
-      showTab('broker');
-      await step(`<b>${L('Môi giới có bàn làm việc riêng', 'Brokers get their own desk')}</b><span>${L('Link mang mã của họ, đăng ký khách để được bảo vệ, xin giữ chỗ, gửi bộ đề xuất (mô phỏng).', 'Links carry their code, clients are registered and protected, units can be put on hold (simulated).')}</span>`, 5000);
-      tourRole('owner');
-      goBuilding();
-      showTab('money');
-      await step('<b>Chủ tòa thấy tiền ngay trên mô hình</b><span>Mỗi khối tô theo ngày hết hợp đồng, đỏ là ô đang trống. Hệ thống xếp sẵn việc nên làm trước (số liệu mô phỏng).</span>', 6000);
-      const big = home && signOf(home) ? home : money.showcase();
-      if (big) {
-        money.openPlan(big.id, 'split');
-        const { best } = money.compare(big);
-        await step(`<b>${signOf(big) ? `Nếu ${esc(signOf(big))} trả lại cả tầng ${big.floor}, ${fmt(big.area)} m², thì sao?` : `Ô ${esc(big.id)} rộng ${fmt(big.area)} m²: chờ, giảm giá hay chia nhỏ?`}</b><span>Vách, cửa, chỗ ngồi của từng ô mới hiện ngay trên 3D. So bằng tiền sau 3 năm, máy đề xuất: <b>${esc(best.name.charAt(0).toLowerCase() + best.name.slice(1))}</b>.</span>`, 7000);
-        money.closePreview();
-      }
-      showTab('deals');
-      await step('<b>Báo giá, trả giá, duyệt và ký ở một chỗ</b><span>Hệ thống gợi ý cách trả lời khách có giá trị tương đương; ký xong thì dòng tiền và mô hình đổi theo.</span>', 5500);
-      showTab('admin');
-      await step('<b>Chủ tòa biết khách nào quan tâm ô nào</b><span>Lượt xem, thời gian xem, lead và tỷ lệ chuyển đổi; sửa giá, trạng thái là mô hình đổi ngay.</span>', 4500);
+  },
+  hour(h) {
+    state.hour = h;
+    $('hour').value = String(h);
+    applySun();
+  },
+  // after a tour: the visitor's role, and the building as it was if the tour signed or approved something
+  async restore(keep, dirty) {
+    state.role = keep.role;
+    const { bid, floor, unit } = state;
+    if (dirty) {
+      const r = registry.find((x) => x.id === bid);
+      r.building = await r.make();
+      if (state.bid !== bid || state.tour) return;
+      setBuilding(r.building, bid);
+      if (unit && state.units.has(unit)) selectUnit(unit, { tab: false });
+      else if (floor != null) goFloor(floor);
+    } else {
+      state.store.reload();
+      state.store.seed(state.units);
+      state.store.applyTo(state.units);
     }
-    state.hour = 18.6;
-    $('hour').value = String(state.hour);
-    goBuilding();
-    scene.controls.autoRotate = true;
-    await step(`<b>${L('Nhúng vào website tòa nhà, tiếng Việt và tiếng Anh', 'Embed on the building website, in Vietnamese and English')}</b><span>${L('Từ bản vẽ có sẵn đến link 3D cho từng ô trong vài ngày.', 'From existing drawings to a 3D link per unit in days.')}</span>`, 5500);
-  } catch {
-    /* stopped by the user */
-  } finally {
-    if (state.tour === T) stopTour();
-  }
+    applyRole();
+    applyPaint();
+    renderAll();
+    if (!tabAllowed(activeTab)) showTab('overview');
+    else showTab(activeTab);
+    setHash();
+    renderToolbar();
+  },
+});
+function stopTour() {
+  if (state.tour) tours.stop();
 }
-$('btn-tour').addEventListener('click', () => (state.tour ? stopTour() : runTour()));
+scene.onInteract = stopTour;
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  $('tour-menu').hidden = true;
+  stopTour();
+});
+
+const TOUR_NAMES = { owner: ['🏢 Cho chủ tòa', '🏢 For the landlord (in Vietnamese)'], tenant: ['🔎 Cho khách thuê', '🔎 For tenants'], broker: ['🤝 Cho môi giới', '🤝 For brokers (in Vietnamese)'] };
+const TOUR_ABOUT = { owner: ['Tiền bỏ lỡ, thuê nhiều tầng, vận hành, bán dịch vụ', 'Lost rent, packages, operations, services'], tenant: ['Tìm, so sánh, đi thử, đặt lịch, tự phục vụ', 'Search, compare, walk, book, self-service'], broker: ['Bảo vệ khách, bộ đề xuất, giữ chỗ, hoa hồng', 'Client protection, proposals, holds, commission'] };
+$('btn-tour').addEventListener('click', () => {
+  if (state.tour) return stopTour();
+  // on the landlord's own website, or by a broker's link, visitors only get the tenant's story
+  if (EMBED || state.ref) return tours.run('tenant');
+  const m = $('tour-menu');
+  m.hidden = !m.hidden;
+  if (m.hidden) return;
+  m.innerHTML = ['owner', 'tenant', 'broker'].map((r) => `<button type="button" data-run="${r}"><b>${L(...TOUR_NAMES[r])}</b><span>${L(...TOUR_ABOUT[r])}</span><em>${L('khoảng', 'about')} ${fmt(tours.seconds(r) / 60, 1)} ${L('phút', 'min')} · ${tours.count(r)} ${L('bước', 'steps')}</em></button>`).join('') + `<p>${L('Chạy trên bản nháp, không đổi dữ liệu của bạn. Bấm “Tạm dừng” khi muốn nói thêm.', 'Runs on a draft; your data does not change. Press “Pause” to talk longer.')}</p>`;
+  m.querySelector('button').focus();
+});
+$('tour-menu').addEventListener('click', (e) => {
+  const r = e.target.closest('[data-run]')?.dataset.run;
+  if (!r) return;
+  $('tour-menu').hidden = true;
+  tours.run(r);
+});
+document.addEventListener('pointerdown', (e) => {
+  if (!e.target.closest('#tour-menu, #btn-tour')) $('tour-menu').hidden = true;
+});
 
 $('btn-fit').addEventListener('click', () => (state.floor == null ? scene.fitBuilding() : scene.fitFloor()));
 $('day').value = state.day;
@@ -2361,6 +2351,7 @@ document.querySelector('.side').addEventListener('change', (e) => service.onChan
 // ---------------------------------------------------------------- language switch (static labels carry data-en)
 function applyLang(lang) {
   state.lang = lang;
+  drawGroups();
   document.documentElement.lang = lang;
   document.querySelectorAll('[data-en]').forEach((el) => {
     if (!el.dataset.vi) el.dataset.vi = el.textContent;

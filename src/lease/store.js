@@ -8,7 +8,20 @@ const NS = 'leasetwin.v1';
 const DAY = 86400000;
 const memory = new Map(); // fallback when storage is blocked (private mode, sandboxed iframe)
 
+// During a guided tour every change goes to a draft that is thrown away afterwards.
+let draft = null;
+export function beginDraft() {
+  draft = { data: new Map(), memory: new Map([...memory].map(([k, v]) => [k, JSON.stringify(v)])) };
+}
+export function endDraft() {
+  if (!draft) return;
+  memory.clear();
+  for (const [k, v] of draft.memory) memory.set(k, JSON.parse(v));
+  draft = null;
+}
+
 function load(key, def) {
+  if (draft?.data.has(key)) return JSON.parse(draft.data.get(key));
   try {
     const v = localStorage.getItem(`${NS}.${key}`);
     return v ? JSON.parse(v) : def;
@@ -17,6 +30,7 @@ function load(key, def) {
   }
 }
 function save(key, v) {
+  if (draft) return void draft.data.set(key, JSON.stringify(v));
   memory.set(key, v);
   try {
     localStorage.setItem(`${NS}.${key}`, JSON.stringify(v));

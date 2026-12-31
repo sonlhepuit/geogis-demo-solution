@@ -490,5 +490,9 @@ export function createExploreUI(app) {
     return true;
   }
   drawTray();
-  return { renderCity, onClick, profileCard, flexCard, openPackage, openBooking, picked, drawTray };
+  const setPicks = (list) => {
+    picks = list;
+    keep();
+  };
+  return { picks: () => [...picks], setPicks, renderCity, onClick, profileCard, flexCard, openPackage, openBooking, picked, drawTray };
 }

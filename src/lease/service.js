@@ -113,7 +113,7 @@ export function createServiceUI(app) {
       <div class="block kpis"><div class="kpi"><b>${big(s.total)}</b><span>Doanh thu dịch vụ thêm mỗi tháng · ${s.clients}/${s.of} khách dùng</span></div>
         ${flex ? `<div class="kpi"><b>${big(flex)}</b><span>Chỗ ngồi và phòng theo giờ, tháng này</span></div>` : ''}
         <div class="kpi"><b>${T.onTime == null ? '—' : `${fmt(T.onTime * 100)}%`}</b><span>Sự cố xử lý đúng hạn${T.stars ? ` · khách chấm ${fmt(T.stars, 1)}/5` : ''}</span></div>
-        <div class="kpi"><b>${fmt(park.used)}/${fmt(park.cars)}</b><span>Chỗ ô tô đã bán theo tháng</span></div></div>
+        <div class="kpi"><b>${fmt(park.used)}/${fmt(park.cars)}</b><span>Ô tô khách đăng ký / chỗ trong hầm${park.used > park.cars ? ` · <b class="warn-t">${fmt(park.used - park.cars)} xe phải gửi bãi ngoài</b>` : ''}</span></div></div>
       <div class="block card-s"><b>Tiền thuê theo công năng</b>${rent
         .map((r) => `<div class="use-row"><span><i class="use-dot" style="background:${USES[r.use].color}"></i>${r.name}</span><div class="opt-bar"><i style="width:${((r.rent / max) * 100).toFixed(1)}%;background:${USES[r.use].color}"></i></div><b>${big(r.rent)}</b><span class="small muted">${r.leased}/${r.units} ô · lấp ${fmt((r.leasedArea / r.area) * 100)}% diện tích</span></div>`)
         .join('')}</div>`;
@@ -161,7 +161,7 @@ export function createServiceUI(app) {
           <div class="row gap-s wrap">${btn('c-doc', '📄 Hợp đồng mẫu', `data-id="${esc(c.unit)}"`, 'contract')}${c.paid < c.due ? btn('c-pay', 'Ghi nhận cọc', `data-id="${esc(c.unit)}"`, 'deposit', true) : ''}</div></div>`,
         )
         .join('')}${C.length > O.more ? btn('more', `Xem thêm ${C.length - O.more} hợp đồng`) : ''}</div>
-      <div class="block"><h3>Hoa hồng môi giới</h3><p class="small muted">Tính theo ${fmt(state.store.settings().commission, 1)} tháng tiền thuê (đổi ở tab Quản trị). Chưa chi: <b>${big(owed.reduce((s, x) => s + x.amount, 0))}</b>.</p>${com.map((x) => `<div class="item row between gap-s"><span>${unitLink(x.unit)} · ${esc(partnerById(x.partner)?.name || x.partner)}<br><span class="small">${big(x.amount)}${x.sim ? ' · mô phỏng' : ''}</span></span>${x.paid ? chip('Đã chi', 'ok') : btn('com', 'Đánh dấu đã chi', `data-id="${esc(x.key)}"`, 'commission')}</div>`).join('') || '<p class="small muted">Chưa có thương vụ qua môi giới.</p>'}</div>`;
+      <div class="block"><h3>Hoa hồng môi giới</h3><p class="small muted">Tính theo ${fmt(state.store.settings().commission, 1)} tháng tiền thuê (đổi ở tab Khách và giá). Chưa chi: <b>${big(owed.reduce((s, x) => s + x.amount, 0))}</b>.</p>${com.map((x) => `<div class="item row between gap-s"><span>${unitLink(x.unit)} · ${esc(partnerById(x.partner)?.name || x.partner)}<br><span class="small">${big(x.amount)}${x.sim ? ' · mô phỏng' : ''}</span></span>${x.paid ? chip('Đã chi', 'ok') : btn('com', 'Đánh dấu đã chi', `data-id="${esc(x.key)}"`, 'commission')}</div>`).join('') || '<p class="small muted">Chưa có thương vụ qua môi giới.</p>'}</div>`;
   }
 
   function handItem(h, D, side) {
@@ -432,5 +432,12 @@ export function createServiceUI(app) {
     O.more = 12;
     app.refresh();
   }
-  return { renderOps, renderHome, onClick, onSubmit, onChange, staff, fillSlots, openTab: (k) => (O.tab = k) };
+  return { renderOps, renderHome, onClick, onSubmit, onChange, staff, fillSlots,
+    // the tour works as the manager; the visitor's choice comes back afterwards
+    actAs(id) {
+      const old = O.staff;
+      O.staff = id;
+      return old;
+    },
+    openTab: (k) => (O.tab = k) };
 }

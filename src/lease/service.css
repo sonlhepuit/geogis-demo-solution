@@ -94,3 +94,38 @@
 
 .lease .block > .row > h3 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
 .lease form.item > .btn { align-self: flex-start; }
+
+/* landlord: five groups, the screens of the open group underneath */
+.groups { display: flex; gap: 4px; margin: 10px 12px 6px; padding: 4px; border-radius: 12px; background: var(--surface-2); }
+.groups[hidden] { display: none; }
+.groups button { flex: 1; border: 0; background: none; color: var(--ink-2); font: 700 12.5px var(--font); padding: 8px 4px; border-radius: 9px; cursor: pointer; white-space: nowrap; }
+.groups button[aria-pressed='true'] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 4px rgba(10, 25, 45, 0.18); }
+.lease .side .tabs[hidden] { display: none; }
+
+/* guided tours */
+.tour-menu { left: 12px; top: 112px; z-index: 12; width: min(330px, calc(100% - 24px)); padding: 8px; display: grid; gap: 4px; }
+.tour-menu[hidden] { display: none; }
+.tour-menu button { display: grid; gap: 2px; text-align: left; border: 0; border-radius: 10px; background: none; color: var(--ink); padding: 9px 11px; font: 13px/1.4 var(--font); cursor: pointer; }
+.tour-menu button:hover, .tour-menu button:focus-visible { background: var(--surface-2); }
+.tour-menu b { font-size: 14.5px; }
+.tour-menu em { font-style: normal; font-size: 12px; color: var(--muted); }
+.tour-menu p { margin: 4px 11px 6px; font-size: 12px; color: var(--muted); }
+.caption .cap-ctl { display: flex; align-items: center; gap: 6px; margin-top: 7px; pointer-events: auto; }
+.caption .cap-ctl em { font: 600 12px var(--font); opacity: 0.75; margin-right: auto; font-variant-numeric: tabular-nums; }
+.caption .cap-ctl button { border: 1px solid rgba(255, 255, 255, 0.35); background: rgba(255, 255, 255, 0.1); color: #fff; font: 600 12px var(--font); padding: 6px 10px; border-radius: 8px; cursor: pointer; }
+.caption .cap-ctl button:hover { background: rgba(255, 255, 255, 0.24); }
+.caption .cap-bar { position: absolute; left: 14px; right: 14px; top: 0; height: 3px; overflow: hidden; }
+.caption .cap-bar i { display: block; height: 100%; width: 0; background: #35c2b4; }
+.caption span b { font-size: inherit; }
+.caption[hidden] { display: none; }
+dialog .caption { position: fixed; z-index: 20; }
+.touring dialog[open] { margin-top: 20px; max-height: calc(100vh - 210px); }
+.tour-spot { outline: 3px solid #35c2b4; outline-offset: 3px; border-radius: 10px; }
+.touring .cmp-tray { bottom: 170px; }
+.touring .toast-host { top: 172px; bottom: auto; }
+.kpi span b.warn-t { display: inline; font-size: inherit; }
+@media (max-width: 860px) {
+  .groups { gap: 0; margin: 8px 8px 4px; padding: 3px; }
+  .groups button { font-size: 12px; padding: 9px 2px; letter-spacing: -0.01em; }
+  .touring .toast-host { top: 62px; width: 94vw; }
+}

@@ -823,7 +823,7 @@ export class LeaseScene {
       u.lifted = away;
       if (u.open === to) return show(to);
       const from = u.open;
-      const [ya, yb] = [g.position.y, y0 + to * dy];
+      const [ya, yb] = [g.position.y, away ? y0 + dy : y0]; // dy is infinite when the whole building comes back
       moves.push((k) => {
         u.open = lerp(from, to, k);
         g.position.y = lerp(ya, yb, ease(k));

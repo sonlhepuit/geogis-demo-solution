@@ -94,7 +94,7 @@ export function createMoneyUI(app) {
     reply: (t, u) => [`Trả lời khách ô ${u.id}`, 'Khách đã trả giá, đang chờ chủ tòa', 'Mở thương vụ'],
     approve: (t, u) => [`Duyệt giá ô ${u.id}`, 'Điều khoản dưới mức sàn, cần người có quyền duyệt', 'Mở thương vụ'],
     sign: (t, u) => [`Ký hợp đồng ô ${u.id}`, 'Hai bên đã thống nhất điều khoản', 'Mở thương vụ'],
-    hold: (t, u) => [`Duyệt giữ chỗ ô ${u.id}`, 'Môi giới đang xin giữ cho khách', 'Mở Quản trị'],
+    hold: (t, u) => [`Duyệt giữ chỗ ô ${u.id}`, 'Môi giới đang xin giữ cho khách', 'Mở Khách và giá'],
     quote: (t, u) => [`Báo giá cho khách hỏi ô ${u.id}`, 'Khách đã hẹn xem hoặc đang đàm phán, chưa có báo giá', 'Lập báo giá'],
   };
   const todo = () => tasks({ units: units(), deals: store().deals(), holds: store().holds(), leads: leadsNow(), now: now() });
