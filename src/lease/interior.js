@@ -116,7 +116,13 @@ const draw = {
 const mats = {};
 const material = (k) =>
   (mats[k] ??=
-    k === 'lamp'
+    k === 'ghost'
+      ? new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, shadowSide: THREE.DoubleSide })
+      : k === 'plaster'
+      ? new THREE.MeshBasicMaterial({ color: 0xf1f0ec })
+      : k === 'curtain'
+      ? new THREE.MeshStandardMaterial({ color: 0xe9e2d6, roughness: 0.95, side: THREE.DoubleSide })
+      : k === 'lamp'
       ? new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false })
       : k === 'slab'
       ? new THREE.MeshBasicMaterial({ color: 0xd8dad8, shadowSide: THREE.DoubleSide })
@@ -135,8 +141,10 @@ export function interiorSamples(geometry) {
 }
 
 // rects: outline of the floor as rectangles; `at` turns plan metres into scene x / z
-export function buildInterior(plan, { rects, origin, height, finish }) {
+export function buildInterior(plan, { rects, origin, height, finish, home = false }) {
   const g = new THREE.Group();
+  const top = (g.userData.top = []);
+  g.userData.slabs = [];
   const flat = (shape, mat, y, down = false) => {
     const m = new THREE.Mesh(new THREE.ShapeGeometry(shape), mat);
     m.rotation.x = down ? Math.PI / 2 : -Math.PI / 2;
@@ -148,10 +156,11 @@ export function buildInterior(plan, { rects, origin, height, finish }) {
   for (const [x0, y0, x1, y1] of rects) {
     const box = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
     flat(outline(box), material('stone'), 0.008).receiveShadow = true;
-    flat(outline(box, true), material('ceiling'), height - 0.002, true);
+    top.push(flat(outline(box, true), material(home ? 'plaster' : 'ceiling'), height - 0.002, true));
     // the slab above keeps the sun out; its thickness leaves no slit of light along the walls
     const slab = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0 + 0.2, 0.3, y1 - y0 + 0.2).translate((x0 + x1) / 2 - origin[0], height + 0.15, origin[1] - (y0 + y1) / 2), material('slab'));
     slab.castShadow = true;
+    g.userData.slabs.push(slab);
     g.add(slab);
   }
   g.userData.floors = plan.areas.map((a) => {
@@ -178,6 +187,25 @@ export function buildInterior(plan, { rects, origin, height, finish }) {
     g.add(m);
   }
   boards.forEach((b) => b.dispose());
+  // homes get curtains beside the glass
+  if (home) {
+    const cloth = [];
+    for (const o of plan.openings.filter((x) => x.kind === 'window')) {
+      const side = plan.footprint.inside([o.c[0] - o.u[1] * 0.5, o.c[1] + o.u[0] * 0.5]) ? 1 : -1;
+      const n = [-o.u[1] * side, o.u[0] * side];
+      for (const k of [-1, 1]) {
+        const w = 0.34;
+        const c = [0, 1].map((i) => o.c[i] + o.u[i] * k * (o.w / 2 + 0.02) + n[i] * (o.t / 2 + 0.09));
+        const geo = new THREE.PlaneGeometry(w, height - 0.12, 28, 1);
+        const q = geo.attributes.position;
+        for (let i = 0; i < q.count; i++) q.setZ(i, Math.sin((q.getX(i) / w) * Math.PI * 9) * 0.035);
+        geo.computeVertexNormals();
+        cloth.push(geo.rotateY(Math.atan2(o.u[1], o.u[0])).translate(c[0] - origin[0], (height - 0.12) / 2 + 0.04, origin[1] - c[1]));
+      }
+    }
+    if (cloth.length) g.add(new THREE.Mesh(mergeGeometries(cloth), material('curtain')));
+    cloth.forEach((x) => x.dispose());
+  }
   // lamps take whole ceiling tiles (0.6 m), one every 2.4 m
   const spots = [];
   for (const [x0, y0, x1, y1] of rects)
@@ -187,12 +215,18 @@ export function buildInterior(plan, { rects, origin, height, finish }) {
         const q = [p[0] + origin[0], p[1] + origin[1]];
         if (![...plan.cores, ...plan.columns].some((c) => pointInPolygon(q, c))) spots.push(p);
       }
-  const lamps = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.58, 0.58).rotateX(Math.PI / 2), material('lamp'), Math.max(1, spots.length));
+  const lamps = new THREE.InstancedMesh((home ? new THREE.CircleGeometry(0.075, 20) : new THREE.PlaneGeometry(0.58, 0.58)).rotateX(Math.PI / 2), material('lamp'), Math.max(1, spots.length));
   lamps.count = spots.length;
   const m4 = new THREE.Matrix4();
   spots.forEach(([x, y], i) => lamps.setMatrixAt(i, m4.makeTranslation(x, height - 0.012, -y)));
   lamps.frustumCulled = false;
+  top.push(lamps);
   g.add(lamps);
   return g;
 }
 export const setFinish = (group, finish) => group.userData.floors.forEach((m) => (m.material = material(finish)));
+// without its ceiling one can look in from above; the slab goes on keeping the sun out
+export function setOpen(group, open) {
+  for (const m of group.userData.top) m.visible = !open;
+  for (const m of group.userData.slabs) m.material = material(open ? 'ghost' : 'slab');
+}

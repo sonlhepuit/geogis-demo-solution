@@ -8,11 +8,15 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { signOf } from './demo.js';
 import { sunPosition, siteDate, labelPoint, outlineEdges, sightLines, railings, OPENING } from './plan.js';
 import { walkGrid, nearestFree, findPath, slide, walkTarget, roomDoor } from './walk.js';
-import { buildInterior, interiorSamples, setFinish } from './interior.js';
+import { buildInterior, interiorSamples, setFinish, setOpen } from './interior.js';
+import { makeVisitor } from './avatar.js';
 
 export const WALL_H = 3.0;
 const LENS = 42; // degrees; standing inside a room needs a wider one
 const LENS_IN = 62;
+const LENS_THIRD = 50;
+const CHEST = 0.3 + 1.2; // what the camera of the third-person view turns round
+const BEHIND = 5.4;
 const EYE = 0.3 + 1.6; // above the level of the slab
 const AHEAD = 0.03; // the point looked at is this close, so that turning the head does not move the eye
 const plain = (s) => String(s).replace(/[<>&"]/g, ''); // names come from drawings and files
@@ -205,6 +209,11 @@ export class LeaseScene {
     this.inside = false;
     this.finish = 'carpet';
     this.held = new Set();
+    this.third = false; // seen from behind instead of through the visitor's eyes
+    this.tilt = 0.86; // of the camera behind the visitor, from the vertical
+    this.arrows = [];
+    this.onArrow = () => {};
+    this.onSettled = () => {};
     this.anims = new Map();
     this.paint = null; // unit -> colour, instead of the status colours
     this.blocks = new Map(); // unit id -> coloured volume inside the building
@@ -239,6 +248,7 @@ export class LeaseScene {
       if (k !== 'pulse' && k !== 'split') moving = true;
       if (fn(t) === true && this.anims.get(k) === fn) this.anims.delete(k);
     }
+    if (this.follow(t)) moving = true;
     if (this.controls.update()) {
       this.dirty = true;
       moving = true;
@@ -1584,17 +1594,30 @@ export class LeaseScene {
   // dragging turns the head instead of carrying the visitor through walls.
   insideView(unit, look, spot = labelPoint(unit.poly)) {
     const [x, z] = this.to3(...(nearestFree(this.ground(), spot, 3) || spot));
+    if (this.third) {
+      const at = new THREE.Vector3(x, this.current.elev + CHEST, z);
+      const flat = Math.sin(this.tilt) * BEHIND;
+      this.bearing = Math.atan2(look[1], look[0]);
+      this.flyTo(at, at.clone().add(new THREE.Vector3(-look[0] * flat, Math.cos(this.tilt) * BEHIND, look[1] * flat)), 1100, true);
+      return;
+    }
     const y = this.current.elev + EYE;
-    this.flyTo(new THREE.Vector3(x + look[0] * AHEAD, y - AHEAD * 0.04, z - look[1] * AHEAD), new THREE.Vector3(x, y, z), 1100, true);
+    this.flyTo(new THREE.Vector3(x + look[0] * AHEAD, y - AHEAD * 0.1, z - look[1] * AHEAD), new THREE.Vector3(x, y, z), 1100, true);
   }
 
   // Inside a room dragging pulls the picture along, the wheel works like a zoom lens and one may look up a little.
   lookAround(on) {
     const changed = this.inside !== on;
     this.inside = on;
-    this.controls.rotateSpeed = on ? -0.4 : 1;
-    this.controls.enableZoom = this.controls.enablePan = !on;
-    this.controls.maxPolarAngle = Math.PI * (on ? 0.62 : 0.495);
+    if (!on) this.third = false;
+    const eyes = on && !this.third;
+    this.range ??= [this.controls.minDistance, this.controls.maxDistance];
+    [this.controls.minDistance, this.controls.maxDistance] = this.third ? [0, 14] : this.range;
+    this.controls.rotateSpeed = eyes ? -0.4 : 1;
+    this.controls.enableZoom = !eyes;
+    this.controls.enablePan = !on;
+    this.controls.maxPolarAngle = Math.PI * (eyes ? 0.62 : this.third ? 0.47 : 0.495);
+    if (!on) this.setArrows([]);
     if (this.roomLayer) for (const o of this.roomLayer.children) if (!o.isCSS2DObject) o.visible = !on;
     this.showRoom();
     if (!changed) return;
@@ -1616,11 +1639,13 @@ export class LeaseScene {
     for (const k of ['meetFloor', 'pantryFloor', 'officeFloor']) M[k].visible = !d; // colours that mark rooms on the plan
     this.labels.domElement.classList.toggle('inside', !!d);
     if (!d) return;
-    if (!d.room) d.group.add((d.room = buildInterior(d.plan, { rects: this.rects(d.plan), origin: this.origin, height: WALL_H, finish: this.finish })));
-    setFinish(d.room, this.finish);
+    if (!d.room) d.group.add((d.room = buildInterior(d.plan, { rects: this.rects(d.plan), origin: this.origin, height: WALL_H, finish: this.finish, home: this.current.use === 'apartment' })));
+    setFinish(d.room, this.finishPicked ? this.finish : this.current.use === 'apartment' ? 'wood' : this.finish);
+    setOpen(d.room, this.third);
   }
   setFinish(k) {
     this.finish = k;
+    this.finishPicked = true;
     this.showRoom();
   }
 
@@ -1632,13 +1657,141 @@ export class LeaseScene {
   here() {
     const d = this.controls.target.clone().sub(this.camera.position);
     const l = Math.hypot(d.x, d.z) || 1;
-    return { p: this.toPlan(this.camera.position), dir: [d.x / l, -d.z / l] };
+    return { p: this.toPlan(this.third ? this.controls.target : this.camera.position), dir: [d.x / l, -d.z / l] };
+  }
+  // Eyes or third person, staying where one is.
+  setThird(on) {
+    if (!this.inside || this.third === on) return;
+    const { p, dir } = this.here();
+    this.third = on;
+    this.insideView(null, dir, p);
+  }
+  // Turn slowly towards a plan angle.
+  face(angle, ms = 0) {
+    const { dir } = this.here();
+    const from = Math.atan2(dir[1], dir[0]);
+    const by = Math.atan2(Math.sin(angle - from), Math.cos(angle - from));
+    this.bearing = angle;
+    if (Math.abs(by) < 0.02) return;
+    let done = 0;
+    this.animate('walk', ms || 300 + Math.abs(by) * 380, (k) => {
+      const s = k * k * (3 - 2 * k);
+      const { dir: d } = this.here();
+      this.turn(Math.atan2(d[1], d[0]) + by * (s - done), 1);
+      done = s;
+    });
+  }
+  // Every frame: the figure stands where the visitor is, strides while moving, and the camera behind rises over walls.
+  follow(t) {
+    const busy = this.anims.has('cam') || this.anims.has('walk') || this.anims.has('keys');
+    if (this.inside && this.wasBusy && !busy) this.onSettled();
+    this.wasBusy = busy;
+    const show = this.inside && this.third && !!this.current;
+    if (!show) {
+      if (this.visitor?.visible) {
+        this.visitor.visible = false;
+        this.dirty = true;
+      }
+      return false;
+    }
+    if (!this.visitor) {
+      this.visitor = makeVisitor();
+      this.scene.add(this.visitor);
+    }
+    const v = this.visitor;
+    const at = this.controls.target;
+    const [dx, dz] = [at.x - v.position.x, at.z - v.position.z];
+    const step = Math.hypot(dx, dz);
+    const dt = Math.min(60, t - (this.followAt ?? t));
+    this.followAt = t;
+    if (!v.visible) this.dirty = true;
+    v.visible = true;
+    v.position.set(at.x, this.current.elev + 0.3, at.z);
+    let moving = false;
+    if (step > 0.002 && step < 0.6 && !this.anims.has('cam')) {
+      this.bearing = Math.atan2(-dz, dx);
+      this.stride = (this.stride || 0) + step * 4.4;
+      v.userData.stride(this.stride);
+      moving = this.striding = true;
+    } else if (this.striding) {
+      this.striding = false;
+      v.userData.stride(null);
+      this.dirty = true;
+    }
+    const want = this.bearing || 0;
+    const off = Math.atan2(Math.sin(want - v.rotation.y), Math.cos(want - v.rotation.y));
+    if (Math.abs(off) > 0.01) {
+      v.rotation.y += off * (1 - Math.exp(-dt / 120));
+      moving = true;
+    }
+    if (!this.anims.has('cam') && !this.gripped) {
+      const s = new THREE.Spherical().setFromVector3(this.camera.position.clone().sub(at));
+      const { p, dir } = this.here();
+      // a doorway straight behind is no way to look through: its lintel and jambs count, so look to both sides as well
+      const back = Math.atan2(-dir[1], -dir[0]);
+      const wall = Math.min(...[-0.42, -0.21, 0, 0.21, 0.42].map((a) => this.sightOf()(p, [Math.cos(back + a), Math.sin(back + a)])[0] * Math.cos(a)));
+      // as low as wished while the feet still show over that wall
+      let phi = this.tilt;
+      while (phi > 0.1 && Math.sin(phi) * s.radius > wall - 0.05 && ((CHEST - 0.3 + Math.cos(phi) * s.radius) * wall) / (Math.sin(phi) * s.radius) < WALL_H + 0.1) phi -= 0.03;
+      if (Math.abs(phi - s.phi) > 0.004) {
+        s.phi += (phi - s.phi) * (1 - Math.exp(-dt / 170));
+        this.camera.position.setFromSpherical(s).add(at);
+        this.camera.lookAt(at);
+        moving = true;
+      }
+    }
+    if (moving) this.dirty = true;
+    return moving;
+  }
+  sightOf() {
+    const plan = this.building.plans[this.current.key];
+    this.sight = this.sight?.plan === plan ? this.sight : { plan, look: sightLines(plan).look };
+    return this.sight.look;
+  }
+  // Arrows on the floor that lead on: [{ id, p, dir, name }]
+  setArrows(list) {
+    if (!list.length && !this.arrows.length) return;
+    this.arrowLayer?.removeFromParent();
+    this.arrowLayer?.traverse((o) => o.isCSS2DObject && o.element.remove());
+    this.arrows = list;
+    this.arrowLayer = null;
+    this.invalidate(false);
+    if (!list.length || !this.current) return;
+    if (!this.arrowGeo) {
+      const s = new THREE.Shape([[-0.2, 0.34], [0.02, 0.34], [0.3, 0], [0.02, -0.34], [-0.2, -0.34], [0.08, 0]].map((q) => new THREE.Vector2(...q)));
+      this.arrowGeo = new THREE.ShapeGeometry(s).rotateX(-Math.PI / 2);
+      this.arrowMat = [new THREE.MeshBasicMaterial({ color: 0xffffff, depthWrite: false, transparent: true }), new THREE.MeshBasicMaterial({ color: 0x0b2e3c, opacity: 0.45, depthWrite: false, transparent: true })];
+    }
+    const g = new THREE.Group();
+    for (const a of list) {
+      const [x, z] = this.to3(...a.p);
+      for (const [k, y, size] of [[1, 0.345, 1.22], [0, 0.35, 1]]) {
+        const m = new THREE.Mesh(this.arrowGeo, this.arrowMat[k]);
+        m.position.set(x, this.current.elev + y, z);
+        m.rotation.y = Math.atan2(a.dir[1], a.dir[0]);
+        m.scale.setScalar(size);
+        m.renderOrder = 6 - k;
+        g.add(m);
+      }
+      const el = document.createElement('button');
+      el.className = 'floor-go';
+      el.textContent = a.name;
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.onArrow(a.id);
+      });
+      const lab = new CSS2DObject(el);
+      lab.position.set(x + a.dir[0] * 0.55, this.current.elev + 0.42, z - a.dir[1] * 0.55);
+      g.add(lab);
+    }
+    this.arrowLayer = g;
+    this.scene.add(g);
   }
   ground() {
     return (this.grid ??= walkGrid(this.building.plans[this.current.key], this.fit));
   }
   // `face`: turn towards where one is going (for goals picked on the little map). Returns false when there is no way.
-  walkTo(goal, { face = false } = {}) {
+  walkTo(goal, { face = false, then = null, pace = 3.4 } = {}) {
     if (!this.inside || this.anims.has('cam')) return false;
     const g = this.ground();
     const { p } = this.here();
@@ -1650,10 +1803,14 @@ export class LeaseScene {
     if (!path) {
       // a part of the floor without a door in the drawing: over there in one go
       const [x, z] = this.to3(...to);
-      this.flyTo(aim.clone().add(new THREE.Vector3(x - cam.x, 0, z - cam.z)), new THREE.Vector3(x, cam.y, z), 700, true);
+      const [px, pz] = this.to3(...p);
+      const by = new THREE.Vector3(x - px, 0, z - pz);
+      this.flyTo(aim.clone().add(by), cam.clone().add(by), 700, true);
       return true;
     }
     path[0] = p;
+    this.setArrows([]);
+    let [lx, lz] = this.to3(...p);
     const marks = [0];
     for (let i = 1; i < path.length; i++) marks.push(marks[i - 1] + Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]));
     const total = marks.at(-1);
@@ -1661,32 +1818,31 @@ export class LeaseScene {
     this.point(to);
     this.animate(
       'walk',
-      Math.max(450, Math.min(5200, (total / 3.4) * 1000 + 250)),
+      Math.max(450, Math.min(pace < 3.4 ? 9000 : 5200, (total / pace) * 1000 + 250)),
       (k) => {
         const s = total * (k * k * (3 - 2 * k));
         const i = Math.max(1, marks.findIndex((m) => m >= s - 1e-9));
         const f = (s - marks[i - 1]) / (marks[i] - marks[i - 1] || 1);
         const [x, z] = this.to3(lerp(path[i - 1][0], path[i][0], f), lerp(path[i - 1][1], path[i][1], f));
-        const by = new THREE.Vector3(x - cam.x, 0, z - cam.z);
+        const by = new THREE.Vector3(x - lx, 0, z - lz);
+        [lx, lz] = [x, z];
         cam.add(by);
         aim.add(by);
         const now = performance.now();
-        if (face && total > 0.6) this.turn(Math.atan2(path[i][1] - path[i - 1][1], path[i][0] - path[i - 1][0]), k >= 1 ? 1 : 1 - Math.exp(-(now - last) / 260));
+        if ((face || this.third) && total > 0.6) this.turn(Math.atan2(path[i][1] - path[i - 1][1], path[i][0] - path[i - 1][0]), k >= 1 && !this.third && then === null ? 1 : 1 - Math.exp(-(now - last) / (this.third ? 620 : 260)));
         last = now;
       },
       () => {
         this.point(null);
-        if (face) this.faceOpen();
+        if (face && then === null && !this.third) this.faceOpen();
       },
     );
     return true;
   }
   // nobody wants to end up with the nose against a wall: turn to where one can see furthest, to a window if there is one
   faceOpen() {
-    const plan = this.building.plans[this.current.key];
-    this.sight = this.sight?.plan === plan ? this.sight : { plan, look: sightLines(plan).look };
     const { p, dir } = this.here();
-    if (this.sight.look(p, dir)[0] > 3) return;
+    if (this.sightOf()(p, dir)[0] > 3) return;
     const from = Math.atan2(dir[1], dir[0]);
     let best = null;
     for (let i = 0; i < 24; i++) {
@@ -1714,7 +1870,9 @@ export class LeaseScene {
     const off = this.controls.target.clone().sub(this.camera.position);
     const now = Math.atan2(-off.z, off.x);
     const by = Math.atan2(Math.sin(angle - now), Math.cos(angle - now)) * k;
-    this.controls.target.copy(this.camera.position).add(off.applyAxisAngle(new THREE.Vector3(0, 1, 0), by));
+    off.applyAxisAngle(new THREE.Vector3(0, 1, 0), by);
+    if (this.third) this.camera.position.copy(this.controls.target).sub(off);
+    else this.controls.target.copy(this.camera.position).add(off);
   }
   // keys held down: ahead, back, left, right, turnLeft, turnRight
   walkKey(what, down) {
@@ -1722,6 +1880,7 @@ export class LeaseScene {
     if (!this.inside || this.anims.has('cam')) return;
     this.anims.delete('walk');
     this.point(null);
+    this.setArrows([]);
     this.held.add(what);
     if (this.anims.has('keys')) return;
     let last = null;
@@ -1770,7 +1929,7 @@ export class LeaseScene {
     this.anims.delete('zoom');
     this.anims.delete('walk');
     this.lookAround(inside);
-    const lens = [this.camera.fov, inside ? LENS_IN : LENS];
+    const lens = [this.camera.fov, inside ? (this.third ? LENS_THIRD : LENS_IN) : LENS];
     this.goal = [target, pos];
     const fromT = this.controls.target.clone();
     const a = new THREE.Spherical().setFromVector3(this.camera.position.clone().sub(fromT));
@@ -1791,14 +1950,14 @@ export class LeaseScene {
   zoomBy(pixels, fine) {
     if (this.inside && this.anims.has('cam')) return; // on the way in
     this.anims.delete('cam');
-    if (this.inside) {
+    if (this.inside && !this.third) {
       const at = this.anims.has('zoom') ? this.zoomGoal : this.camera.fov;
       this.zoomGoal = Math.max(24, Math.min(78, at * Math.exp(Math.max(-240, Math.min(240, pixels)) * (fine ? 0.006 : 0.0008))));
       return this.animate('zoom', 260, (k) => this.lens(lerp(this.camera.fov, this.zoomGoal, k)));
     }
     const off = this.camera.position.clone().sub(this.controls.target);
     const from = this.anims.has('zoom') ? this.zoomGoal : off.length();
-    this.zoomGoal = Math.max(Math.min(1.5, from), Math.min(900, from * Math.exp(Math.max(-240, Math.min(240, pixels)) * (fine ? 0.008 : 0.0011))));
+    this.zoomGoal = Math.max(Math.min(this.third ? 2.2 : 1.5, from), Math.min(this.third ? 13 : 900, from * Math.exp(Math.max(-240, Math.min(240, pixels)) * (fine ? 0.008 : 0.0011))));
     let last = null;
     this.anims.set('zoom', (t) => {
       const dt = last === null ? 16 : Math.min(60, t - last);
@@ -1918,6 +2077,7 @@ export class LeaseScene {
     const aimWalk = (e) => {
       const at = this.planPoint(e);
       const { p } = this.here();
+      if (this.third) return at && nearestFree(this.ground(), at, 1.2, nearestFree(this.ground(), p) || p);
       const d = [ray.ray.direction.x, -ray.ray.direction.z];
       const l = Math.hypot(...d);
       return l < 1e-3 ? null : walkTarget(this.ground(), p, [d[0] / l, d[1] / l], at ? Math.hypot(at[0] - p[0], at[1] - p[1]) : Infinity);
@@ -1964,6 +2124,11 @@ export class LeaseScene {
     window.addEventListener('pointerup', end);
     window.addEventListener('pointercancel', end);
 
+    this.controls.addEventListener('start', () => (this.gripped = true));
+    this.controls.addEventListener('end', () => {
+      this.gripped = false;
+      if (this.third) this.tilt = Math.max(0.1, Math.min(1.45, this.controls.getPolarAngle()));
+    });
     el.addEventListener('pointerdown', (e) => {
       down = [e.clientX, e.clientY];
       // whoever takes hold of the model has it: no flight goes on against the hand (stepping inside is finished first)
@@ -1991,6 +2156,9 @@ export class LeaseScene {
       if (!click) return;
       if (this.furnish) return this.furnish.onEmpty();
       if (this.inside) {
+        const at = this.planPoint(e);
+        const go = at && this.arrows.find((a) => Math.hypot(a.p[0] - at[0], a.p[1] - at[1]) < 0.42);
+        if (go) return this.onArrow(go.id);
         const to = aimWalk(e);
         return to && this.walkTo(to);
       }

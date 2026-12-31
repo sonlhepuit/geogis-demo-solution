@@ -24,6 +24,7 @@ import { createExploreUI } from './explore.js';
 import { createServiceUI } from './service.js';
 import { createTours } from './tours.js';
 import { createRoomUI } from './roomui.js';
+import { createGuide } from './guideui.js';
 import { BUILDINGS, USES, askingRent, floorCode, floorText, floorsOf, hasDesks, infoOf, planOfType, resourcesOf, tenantName, useLabel } from './towers.js';
 
 // ---------------------------------------------------------------- page mode
@@ -610,6 +611,7 @@ function refreshExtras() {
     scene.setDesks(decor ? (own && hasDesks(u) ? joinFits([decor, own]) : decor) : own);
   }
   rooms.draw();
+  guide.refresh();
   $('sun-legend').hidden = !state.sunMapOn;
 }
 
@@ -736,6 +738,7 @@ async function openFurniture() {
   if (!u || furnish) return;
   const { openFurnish } = await import('./furnish.js');
   scene.setRooms(null);
+  setTimeout(() => guide.refresh());
   if (furnish || state.unit !== u.id) return;
   if (state.floor !== u.floor) goFloor(u.floor);
   money.closePreview();
@@ -895,8 +898,13 @@ createWalkUI({
     roomName: (u, p) => rooms.roomAt(u, p),
     units: () => floorUnits(state.floor),
     unit: () => state.units.get(state.unit) || null,
-    onKey: () => stopTour(),
+    onKey() {
+      stopTour();
+      guide.interrupt();
+    },
+    onInside: () => guide.refresh(),
     exit() {
+      guide.stop();
       const u = state.units.get(state.unit);
       u && u.floor === state.floor ? scene.focusUnit(u) : scene.fitFloor();
     },
@@ -1121,6 +1129,21 @@ const rooms = createRoomUI({
     renderOverview();
   },
   showTab: (t) => activeTab !== t && showTab(t),
+});
+const guide = createGuide({
+  scene,
+  host: document.querySelector('.stage'),
+  app: {
+    L: (vi, en) => L(vi, en),
+    esc,
+    unit: () => {
+      const u = state.units?.get(state.unit);
+      return u && u.floor === state.floor ? u : null;
+    },
+    places: (u) => rooms.places(u),
+    hidden: () => !!furnish || !!preview || !!state.tour || state.sunMapOn,
+    onUse: () => stopTour(),
+  },
 });
 function renderNew(tab) {
   if (!state.desk) return;
@@ -2304,7 +2327,10 @@ const tours = createTours({
 function stopTour() {
   if (state.tour) tours.stop();
 }
-scene.onInteract = stopTour;
+scene.onInteract = () => {
+  stopTour();
+  guide.interrupt();
+};
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   $('tour-menu').hidden = true;
@@ -2403,6 +2429,7 @@ function applyLang(lang) {
   $('floor-sel').querySelectorAll('option').forEach((o) => (o.textContent = o.value ? `${floorText(Number(o.value), lang)}${floorOf(Number(o.value))?.use ? ` · ${useLabel(floorOf(Number(o.value)).use, lang)}` : ''}` : L('Toàn tòa', 'Whole building')));
   renderAll();
   rooms.draw();
+  guide.refresh();
   applySun();
   updateSiteLine();
 }

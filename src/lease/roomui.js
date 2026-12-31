@@ -7,6 +7,8 @@ import { useLabel } from './towers.js';
 import { compass8, labelPoint } from './plan.js';
 import { areaPitch, unitPitch } from './pitch.js';
 import { sheetPage } from './sheet.js';
+import { placesOf } from './guide.js';
+import { CATALOG as ITEMS } from './furnish-core.js';
 
 // app: { state, scene, L, cmp, money, plan(key), ctx(), elev(n), floorOf(n), floorUnits(n), profile(), cost(u), selectUnit, ask(u, text), save(id, patch), busy() }
 export function createRoomUI(app) {
@@ -372,13 +374,31 @@ export function createRoomUI(app) {
     app.render();
     return true;
   }
+  // where the guide takes a visitor, with one sentence of facts for each place
+  function places(u) {
+    const plan = app.plan(u.key);
+    const R = roomsFor(u);
+    const sun = (f) => (f.sun.times.length ? `${L('Nắng', 'Sun')} ${hours(f.sun.times)}.` : f.facing.length ? L('Không có nắng trực tiếp hôm nay.', 'No direct sun today.') : '');
+    const view = (f) => (f.view === Infinity ? L('Nhìn thoáng trên 200 m.', 'Clear view for over 200 m.') : f.view != null ? L(`Có nhà cao hơn cách khoảng ${fmt(f.view)} m.`, `A taller building about ${fmt(f.view)} m away.`) : '');
+    return placesOf(plan, R, { fit: scene.fit, poly: u.poly }).map((x) => {
+      const r = x.room;
+      const f = roomFacts(plan, r, env(u.floor));
+      const face = app.cmp(compass8(x.windows?.[0].bearing ?? x.deck?.bearing ?? 0));
+      if (x.kind === 'door') return { ...x, icon: '🚪', name: L('Cửa vào', 'Entrance'), say: `${L('Cửa chính hướng', 'The entrance faces')} ${app.cmp(compass8(x.door.bearing))}, ${doorText(x.door)}.` };
+      if (x.kind === 'deck') return { ...x, icon: '🌿', name: L('Ban công', 'Balcony'), say: `${fmt(x.deck.wide, 1)} × ${m(x.deck.deep)}, ${L('nhìn', 'looks')} ${face}. ${view(f)}` };
+      if (x.kind === 'side') return { ...x, icon: '🪟', name: `${L('Phía', 'Side')} ${face}`, say: `${x.windows.length} ${L('cửa sổ nhìn', 'windows looking')} ${face}. ${view(roomFacts(plan, { ...r, windows: x.windows }, env(u.floor)))}` };
+      if (x.kind === 'fit') return { ...x, icon: ITEMS[x.fit.kind]?.icon || '👥', name: ITEMS[x.fit.kind]?.[state.lang === 'en' ? 'en' : 'vi'] || L('Phòng', 'Room'), say: L('Bố trí thử, chưa phải nội thất bàn giao.', 'A trial layout, not part of the handover.') };
+      const dark = r.windows.length ? '' : L('Không có cửa sổ.', 'No window.');
+      return { ...x, icon: { bed: '🛏', wc: '🚿', living: '🛋', kitchen: '🍳' }[r.kind] || '🚶', name: nameOf(u, r), say: `${fmt(r.area, 1)} m², ${size(r)}. ${f.bed && r.kind === 'bed' ? L(`Kê vừa giường ${fmt(f.bed, 1)} m. `, `A ${fmt(f.bed, 1)} m bed fits. `) : ''}${dark || `${view(f)} ${sun(f)}`}` };
+    });
+  }
   // the room one stands in, when the unit has several
   const roomAt = (u, p) => {
     const R = roomsFor(u);
     const r = R.length > 1 && R.find((x) => x.rects.some((q) => p[0] >= q[0] && p[0] <= q[2] && p[1] >= q[1] && p[1] <= q[3]));
     return r ? nameOf(u, r) : '';
   };
-  return { roomAt, onChange, unitCard, floorCard, draw, onClick, pick, look: (what) => {
+  return { places, roomAt, onChange, unitCard, floorCard, draw, onClick, pick, look: (what) => {
     const u = state.units.get(state.unit);
     const r = u && cur(u);
     if (r) look(u, r, what);

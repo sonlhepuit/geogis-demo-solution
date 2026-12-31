@@ -47,3 +47,27 @@
 .room-dim { pointer-events: none; font: 700 11.5px var(--font); color: #0b3a52; background: rgba(255, 255, 255, 0.88); border-radius: 5px; padding: 1px 5px; white-space: nowrap; }
 .lease-labels.has-rooms .unit-label.sel, .lease-labels.inside .room-tag, .lease-labels.inside .room-pin.r, .lease-labels.inside .room-pin.d:not(.on), .lease-labels.inside .room-dim, .furnishing .room-tag, .furnishing .room-pin, .furnishing .room-dim { display: none !important; }
 @media (max-width: 860px) { .lease-labels:has(.room-pin) .room-tag { display: none !important; } .room-pin, .room-dim { font-size: 10.5px; padding: 3px 6px; } }
+
+/* being shown round */
+.guide-bar { left: 50%; bottom: 14px; transform: translateX(-50%); padding: 9px 11px; display: grid; gap: 7px; width: max-content; max-width: min(640px, calc(100% - 350px)); }
+.lease.inside .guide-bar { left: 252px; right: 104px; width: auto; max-width: 640px; margin: 0 auto; transform: none; }
+.lease.inside .compass .small { display: none; }
+.guide-bar[hidden] { display: none; }
+.gb-row { display: flex; gap: 7px; justify-content: center; align-items: center; flex-wrap: wrap; }
+.gb-say { margin: 0; font-size: 13.5px; line-height: 1.4; }
+.gb-places { display: flex; gap: 5px; overflow-x: auto; scrollbar-width: thin; padding-bottom: 2px; }
+.gb-places button { flex: none; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); font: 600 12.5px var(--font); padding: 6px 10px; cursor: pointer; }
+.gb-places button[aria-pressed='true'] { background: #0d4a5c; border-color: #0d4a5c; color: #fff; }
+.floor-go { pointer-events: auto; cursor: pointer; border: 0; border-radius: 999px; background: rgba(255, 255, 255, 0.95); color: #0d2f3c; font: 700 12px var(--font); padding: 5px 11px; white-space: nowrap; box-shadow: 0 2px 10px rgba(8, 22, 38, 0.35); }
+.floor-go:hover { background: #0fb5c2; color: #fff; }
+.lease.touring .guide-bar { display: none; }
+@media (max-width: 860px) {
+  .guide-bar, .lease.inside .guide-bar { width: auto; bottom: 6px; left: 6px; right: 6px; transform: none; min-width: 0; max-width: none; padding: 6px 8px; gap: 5px; }
+  .gb-say { font-size: 12px; max-height: 3em; overflow: auto; }
+  .guide-bar .btn-sm, .guide-bar .seg button { font-size: 11.5px; padding: 5px 8px; }
+  /* a small screen belongs to the room: name and way out on top, the guide below */
+  .lease.inside:not(.touring) #toolbar { display: none; }
+  .lease.inside .walk-card { bottom: auto; top: 6px; left: 6px; right: 6px; width: auto; }
+  .lease.inside .wk-floor, .lease.inside .wk-map { display: none; }
+  .lease.inside .compass { display: none; }
+}

@@ -43,8 +43,8 @@ export function createWalkUI({ scene, host, app }) {
     shown = `${scene.current.n}|${scene.current.key}|${app.unit()?.id}`;
     card.innerHTML = `<div class="row between gap-s"><b class="wk-place"></b><button type="button" class="btn btn-ghost btn-sm" data-wk="out">✕ ${L('Ra ngoài', 'Leave')}</button></div>
       <div class="wk-map">${map(plan)}</div>
-      <div class="seg wk-floor" role="group" aria-label="${L('Mặt sàn', 'Floor finish')}">${Object.entries(FINISHES).map(([k, [vi, en]]) => `<button type="button" data-finish="${k}" aria-pressed="${scene.finish === k}">${L(vi, en)}</button>`).join('')}</div>
-      <p class="small muted wk-hint">${L('Bấm vào sàn hoặc bản đồ để đi tới, kéo để nhìn quanh. Bàn phím: mũi tên. Trần, đèn, mặt sàn là minh họa.', 'Click the floor or the map to walk, drag to look around. Keyboard: arrows. Ceiling, lamps and finishes are illustrative.')}</p>`;
+      <div class="seg wk-floor" role="group" aria-label="${L('Mặt sàn', 'Floor finish')}">${Object.entries(FINISHES).map(([k, [vi, en]]) => `<button type="button" data-finish="${k}" aria-pressed="${(scene.finishPicked || scene.current.use !== 'apartment' ? scene.finish : 'wood') === k}">${L(vi, en)}</button>`).join('')}</div>
+      <p class="small muted wk-hint">${L('Bấm mũi tên, sàn hoặc bản đồ để đi, kéo để nhìn quanh. Bàn phím: mũi tên. Trần, đèn, rèm, mặt sàn là minh họa.', 'Click an arrow, the floor or the map to walk, drag to look around. Keyboard: arrows. Ceiling, lamps, curtains and finishes are illustrative.')}</p>`;
     me = card.querySelector('.wm-me');
     place = null;
   }
@@ -96,6 +96,7 @@ export function createWalkUI({ scene, host, app }) {
       shown = null;
       update();
     }
+    app.onInside?.(on);
   };
   return { update };
 }

@@ -390,6 +390,7 @@ export const SOLUTIONS = [
       'Báo giá → khách trả giá qua link → gợi ý cách trả lời có giá trị tương đương → duyệt ngoại lệ → bản ghi nhớ PDF → dòng tiền tự cập nhật',
       'Không còn file CAD? Chụp tờ mặt bằng bằng điện thoại, nhập chiều ngang thật: máy nắn thẳng ảnh, tìm tường, cửa, phòng và dựng 3D',
       'Bản vẽ DXF hoặc PDF vector → mô hình 3D tự động: tường, cửa, cửa sổ, cột, lõi; sửa tay trên 2D',
+      'Dẫn đi xem như Street View: bấm mũi tên trên sàn để sang phòng kế, đổi góc nhìn thứ ba, hoặc để máy tự dẫn qua từng phòng ra ban công',
       'Bước vào trong ô, đi lại, nhìn ra cửa sổ theo đúng hướng và giờ nắng, không cần kính VR hay cài ứng dụng',
       'Khách nhập nhu cầu (số người, phòng họp, pantry, ngân sách) → hệ thống xếp thử mặt bằng cho mọi ô trống',
       'Nắng theo giờ có tính bóng nhà lân cận thật từ OpenStreetMap; chi phí thuê trọn gói',
