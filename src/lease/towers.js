@@ -29,7 +29,7 @@ const CORE = [[15, 8], [27, 8], [27, 16], [15, 16]];
 const rectPoly = ([x0, y0, x1, y1]) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
 
 function sheet(type, box) {
-  const s = { type, box, W: box[2], H: box[3], walls: [], doors: [], windows: [], areas: [], rooms: [], texts: [], cols: [], core: CORE, north: -25, decor: {} };
+  const s = { type, box, W: box[2], H: box[3], walls: [], doors: [], windows: [], areas: [], rooms: [], balconies: [], texts: [], cols: [], core: CORE, north: -25, decor: {} };
   const wall = (a, b, t = 0.15) => s.walls.push({ a, b, t });
   // the leaf opens to the left of a -> b
   const door = (a, b) => {
@@ -191,6 +191,8 @@ function serviced(type) {
   return s;
 }
 
+const mid = ({ p, rot }) => [p[0] + 0.9 * Math.cos((rot * Math.PI) / 180), p[1] + 0.9 * Math.sin((rot * Math.PI) / 180)]; // of a 1.8 m opening
+
 // twelve apartments: one quarter is drawn, the other three are its mirror images
 function apartments(type) {
   const { s, wall, door, area, glaze, cols } = sheet(type, TOWER);
@@ -209,6 +211,14 @@ function apartments(type) {
     };
     const turn = (r) => (f[1] ? (4 - r + 2) % 4 : r); // upside down
     const at = (kind, x, y, ww, dd, r = 0) => prop(kind, ...p([x, y]), ww, dd, turn(r % 2 && f[0] !== f[1] ? r + 2 : r));
+    const name = (n, x, y) => s.rooms.push({ name: n, p: [X(f, x) + 1, Y(f, y)] }); // the text starts a metre to the left
+    // a sliding door to a balcony of its own: middle of the door, half the width of the balcony
+    const balcony = (side, c, half, deep = 1.3) => {
+      const q = side === 'y' ? [[c - 0.9, 23.85], [c + 0.9, 23.85]] : [[0.15, c - 0.9], [0.15, c + 0.9]];
+      const [a, b] = q.map(p);
+      s.doors.push({ block: 'DOOR_SL18', p: a, rot: (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI });
+      s.balconies.push(rectPoly(box(side === 'y' ? [c - half, 24, c + half, 24 + deep] : [-deep, c - half, 0, c + half])));
+    };
     const add = (rect, props) => {
       const n = String(++k).padStart(2, '0');
       area(n, box(rect));
@@ -226,7 +236,12 @@ function apartments(type) {
     w([4.4, 14.4], [4.4, 17]);
     w([4.4, 17], [6.6, 17]);
     d([4.4, 15.2], [4.4, 16.1]);
-    add([0, 12, 6.6, 24], [at('bed', 1.8, 22.4, 1.6, 2.1), at('bed', 5, 22.4, 1.6, 2.1), at('kitchen', 2, 12.8, 2.4, 0.65), at('dining', 2, 15.1, 1.5, 1.5), at('couch', 1.6, 17.9, 2, 0.9)]);
+    add([0, 12, 6.6, 24], [at('bed', 1.8, 22.4, 1.6, 2.1), at('bed', 5, 22.4, 1.6, 2.1), at('kitchen', 2, 12.8, 2.4, 0.65), at('dining', 2, 15.1, 1.5, 1.5), at('couch', 1.6, 17.9, 2, 0.9), at('shower', 6.02, 16.42, 0.9, 0.9), at('toilet', 6.2, 14.85, 0.42, 0.66), at('basin', 5.2, 14.72, 0.6, 0.45), at('wardrobe', 2.88, 20.3, 0.6, 1.4), at('wardrobe', 6.18, 20.3, 0.6, 1.4)]);
+    name('Phòng ngủ 1', 1.6, 21);
+    name('Phòng ngủ 2', 4.9, 21);
+    name('WC', 5.4, 15.8);
+    name('Khách + bếp', 2.2, 16.6);
+    balcony('x', 16.3, 1.7);
     // one bedroom
     w([13.2, 13.2], [13.2, 24 - EXT]);
     d([7.4, 13.2], [8.3, 13.2]);
@@ -236,7 +251,11 @@ function apartments(type) {
     w([9.9, 18.2], [9.9, 24 - EXT]);
     w([9.9, 18.2], [13.2, 18.2]);
     d([11.1, 18.2], [12, 18.2]);
-    add([6.6, 13.2, 13.2, 24], [at('bed', 11.6, 22.4, 1.6, 2.1), at('kitchen', 9.7, 13.75, 1.6, 0.65), at('dining', 8.1, 16.6, 1.5, 1.5), at('couch', 8.2, 20.4, 2, 0.9)]);
+    add([6.6, 13.2, 13.2, 24], [at('bed', 11.6, 22.4, 1.6, 2.1), at('kitchen', 9.7, 13.75, 1.6, 0.65), at('dining', 8.1, 16.6, 1.5, 1.5), at('couch', 7.8, 20.4, 2, 0.9), at('shower', 12.62, 15.25, 0.9, 0.9), at('toilet', 12.8, 13.65, 0.42, 0.66), at('basin', 11.7, 13.52, 0.6, 0.45), at('wardrobe', 12.78, 19.2, 0.6, 1.4)]);
+    name('Phòng ngủ', 11.4, 20.6);
+    name('WC', 11.8, 14.6);
+    name('Khách + bếp', 8.4, 18.4);
+    balcony('y', 8.25, 1.45);
     // studio
     w([13.2, 17.8], [21, 17.8]);
     if (!f[0]) w([21, 17.8], [21, 24 - EXT]);
@@ -244,12 +263,19 @@ function apartments(type) {
     w([13.2, 20], [15.6, 20]);
     w([15.6, 17.8], [15.6, 20]);
     d([15.6, 19.4], [15.6, 18.5]);
-    add([13.2, 17.8, 21, 24], [at('bed', 14.8, 22.3, 1.6, 2.1), at('kitchen', 19.9, 18.4, 1.7, 0.65), at('dining', 19.4, 20.6, 1.5, 1.5), at('couch', 17.4, 22.9, 2, 0.9)]);
+    add([13.2, 17.8, 21, 24], [at('bed', 14.8, 22.3, 1.6, 2.1), at('kitchen', 19.9, 18.4, 1.7, 0.65), at('dining', 19.4, 20.6, 1.5, 1.5), at('couch', 16.9, 21.1, 2, 0.9), at('shower', 13.8, 19.4, 0.9, 0.9), at('toilet', 13.6, 18.25, 0.42, 0.66), at('basin', 14.6, 18.12, 0.6, 0.45)]);
+    name('Phòng ở', 17.4, 19.4);
+    name('WC', 14.6, 18.9);
+    balcony('y', 18.6, 1.7);
     // corridor wall towards the core
     w([13.2, 13.2], [13.2, 17.8]);
   }
   cols([0.6, 41.4], [0.6, 23.4]);
   glaze(2.05, { skipX: [3.3, 6.6, 9.9, 13.2, 21, 28.8, 32.1, 35.4, 38.7], skipY: [4.6, 12, 19.4] });
+  // no window where a balcony door is
+  const gates = s.doors.filter((d) => d.block === 'DOOR_SL18').map((d) => mid(d));
+  for (const x of [4.95, 37.05]) for (const y of [0.15, 23.85]) s.windows.push({ block: 'WIN_18', p: [x - 0.9, y], rot: 0 }); // second bedrooms
+  s.windows = s.windows.filter((w) => gates.every((g) => Math.hypot(g[0] - mid(w)[0], g[1] - mid(w)[1]) > 1.9));
   s.texts.push({ p: [8, 12], s: 'HANH LANG', h: 0.3 });
   return s;
 }

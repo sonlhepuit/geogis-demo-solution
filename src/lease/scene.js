@@ -6,7 +6,7 @@ import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { signOf } from './demo.js';
-import { sunPosition, siteDate, labelPoint, outlineEdges, sightLines, OPENING } from './plan.js';
+import { sunPosition, siteDate, labelPoint, outlineEdges, sightLines, railings, OPENING } from './plan.js';
 import { walkGrid, nearestFree, findPath, slide, walkTarget, roomDoor } from './walk.js';
 import { buildInterior, interiorSamples, setFinish } from './interior.js';
 
@@ -18,7 +18,8 @@ const AHEAD = 0.03; // the point looked at is this close, so that turning the he
 const plain = (s) => String(s).replace(/[<>&"]/g, ''); // names come from drawings and files
 const SILL = OPENING.sill;
 const HEAD = OPENING.head;
-const DOOR_H = 2.25;
+const DOOR_H = OPENING.door;
+const RAIL_H = 1.4; // of a balcony; not in the drawing
 const RAD = Math.PI / 180;
 
 export const STATUS = {
@@ -36,6 +37,9 @@ const M = {
   floor: new THREE.MeshStandardMaterial({ color: 0xd8d1c4, roughness: 0.9 }),
   glass: new THREE.MeshStandardMaterial({ color: 0x9fcbe8, transparent: true, opacity: 0.3, roughness: 0.05, metalness: 0.3, depthWrite: false }),
   door: new THREE.MeshStandardMaterial({ color: 0xa8743f, roughness: 0.7 }),
+  deck: new THREE.MeshStandardMaterial({ color: 0xb9ab97, roughness: 0.85 }),
+  railGlass: new THREE.MeshStandardMaterial({ color: 0xa9d2e6, transparent: true, opacity: 0.32, roughness: 0.05, metalness: 0.2, depthWrite: false }),
+  railOut: new THREE.MeshStandardMaterial({ color: 0x8fb6cc, roughness: 0.2, metalness: 0.3 }),
   mullion: new THREE.MeshStandardMaterial({ color: 0x2f3a46, roughness: 0.45, metalness: 0.6 }),
   podium: new THREE.MeshStandardMaterial({ color: 0xc8bfb0, roughness: 0.85 }),
   podiumGlass: new THREE.MeshStandardMaterial({ color: 0x31475c, roughness: 0.1, metalness: 0.7, emissive: 0x000000 }),
@@ -194,6 +198,7 @@ export class LeaseScene {
     this.scene.add(this.extras);
     this.onPickFloor = () => {};
     this.onPickUnit = () => {};
+    this.onPickRoom = () => {};
     this.onHover = () => {};
     this.onInteract = () => {};
     this.onInside = () => {}; // (inside) someone steps into a room or leaves it
@@ -517,7 +522,8 @@ export class LeaseScene {
       }
       if (!geoCache.has(f.key)) {
         geoCache.set(f.key, {
-          slab: this.footprintGeom(plan, 0, 0.3, f.use === 'apartment' ? 1.1 : 0.2), // apartments: a balcony all round
+          slab: this.footprintGeom(plan, 0, 0.3, 0.2),
+          balcony: this.balconyGeoms(plan),
           shell: this.footprintGeom(plan, 0.3, f.h - 0.3, -0.05),
           mullions: this.perimeter(plan, 1.5),
         });
@@ -537,6 +543,11 @@ export class LeaseScene {
         mul.setMatrixAt(i, m4);
       });
       g.add(slab, shell, mul);
+      if (gc.balcony) {
+        const [deck, rail] = [new THREE.Mesh(gc.balcony.deck, M.slab), new THREE.Mesh(gc.balcony.rail, M.railOut)];
+        deck.castShadow = true;
+        g.add(deck, rail);
+      }
       // a wide floor under a narrower one gets a roof terrace
       const next = building.floors[building.floors.indexOf(f) + 1];
       const span = (p) => (p.bbox.maxX - p.bbox.minX) * (p.bbox.maxY - p.bbox.minY);
@@ -577,6 +588,26 @@ export class LeaseScene {
     const merged = parts.length === 1 ? parts[0] : mergeGeometries(parts);
     if (parts.length > 1) parts.forEach((p) => p.dispose());
     return merged;
+  }
+
+  // the balconies of a floor as two shapes: slabs and railings; null without any
+  balconyGeoms(plan) {
+    if (!plan.balconies?.length) return null;
+    const join = (parts) => {
+      const m = mergeGeometries(parts);
+      parts.forEach((p) => p.dispose());
+      return m;
+    };
+    const deck = plan.balconies.map((b) => {
+      const shape = new THREE.Shape(b.poly.map((p) => new THREE.Vector2(p[0] - this.origin[0], p[1] - this.origin[1])));
+      return new THREE.ExtrudeGeometry(shape, { depth: 0.2, bevelEnabled: false }).rotateX(-Math.PI / 2).translate(0, 0.08, 0);
+    });
+    const rail = plan.balconies.flatMap((b) => railings(plan, b).map(([p, q]) => {
+      const [x0, z0] = this.to3(...p);
+      const [x1, z1] = this.to3(...q);
+      return new THREE.BoxGeometry(Math.hypot(x1 - x0, z1 - z0), RAIL_H, 0.05).rotateY(Math.atan2(-(z1 - z0), x1 - x0)).translate((x0 + x1) / 2, 0.28 + RAIL_H / 2, (z0 + z1) / 2);
+    }));
+    return rail.length ? { deck: join(deck), rail: join(rail) } : null;
   }
 
   rects(plan) {
@@ -641,7 +672,22 @@ export class LeaseScene {
     for (const o of plan.openings) {
       const a = [o.c[0] - (o.u[0] * o.w) / 2, o.c[1] - (o.u[1] * o.w) / 2];
       const b2 = [o.c[0] + (o.u[0] * o.w) / 2, o.c[1] + (o.u[1] * o.w) / 2];
-      if (o.kind === 'window') {
+      if (o.leaf) {
+        // door to a balcony: glass down to the floor, standing half open
+        walls.add(box(o.w, WALL_H - HEAD, o.t, a, b2, HEAD, M.wallExt));
+        const pt = (s, k = 0) => [a[0] + o.u[0] * s + o.out[0] * k, a[1] + o.u[1] * s + o.out[1] * k];
+        const pane = (p, q) => {
+          const L = Math.hypot(q[0] - p[0], q[1] - p[1]);
+          const g = box(L, HEAD - 0.1, 0.03, p, q, 0.05, M.glass);
+          g.castShadow = false;
+          walls.add(g, box(L, 0.05, 0.05, p, q, 0, M.mullion), box(L, 0.05, 0.05, p, q, HEAD - 0.05, M.mullion));
+          for (const e of [p, q]) walls.add(box(0.05, HEAD, 0.05, [e[0] - o.u[0] * 0.025, e[1] - o.u[1] * 0.025], [e[0] + o.u[0] * 0.025, e[1] + o.u[1] * 0.025], 0, M.mullion));
+        };
+        if (o.slide) {
+          pane(pt(0.03, -0.04), pt(o.w / 2 + 0.03, -0.04));
+          pane(pt(0.12, 0.04), pt(o.w / 2 + 0.12, 0.04));
+        } else pane(pt(0.03), pt(0.03, Math.min(0.9, o.w)));
+      } else if (o.kind === 'window') {
         walls.add(box(o.w, SILL, o.t, a, b2, 0, M.wallExt));
         walls.add(box(o.w, WALL_H - HEAD, o.t, a, b2, HEAD, M.wallExt));
         const g = box(o.w, HEAD - SILL, Math.max(0.04, o.t * 0.25), a, b2, SILL, M.glass);
@@ -670,6 +716,13 @@ export class LeaseScene {
           // door leaf, open at 90°
           const leafEnd = [hinge[0] + o.swing[0] * r, hinge[1] + o.swing[1] * r];
           walls.add(box(r, 2.1, 0.04, hinge, leafEnd, 0, M.door));
+          // handles, so that one can tell which side opens
+          const grip = (h, k) => [h[0] + o.swing[0] * (r - 0.1) + o.u[0] * k, h[1] + o.swing[1] * (r - 0.1) + o.u[1] * k];
+          walls.add(box(0.16, 0.03, 0.05, grip(hinge, -0.08), grip(hinge, 0.08), 1.0, M.mullion));
+          if (o.w > 1) {
+            walls.add(box(r, 2.1, 0.04, b2, [b2[0] + o.swing[0] * r, b2[1] + o.swing[1] * r], 0, M.door));
+            walls.add(box(0.16, 0.03, 0.05, grip(b2, -0.08), grip(b2, 0.08), 1.0, M.mullion));
+          }
         }
       }
     }
@@ -680,6 +733,17 @@ export class LeaseScene {
       m.castShadow = m.receiveShadow = true;
       return m;
     };
+    for (const b of plan.balconies || []) {
+      const deck = extrude(b.poly, 0.28, M.deck);
+      deck.position.y = -0.3;
+      flat.add(deck);
+      for (const [p, q] of railings(plan, b)) {
+        const L = Math.hypot(q[0] - p[0], q[1] - p[1]);
+        const g = box(L, RAIL_H - 0.1, 0.03, p, q, 0.05, M.railGlass);
+        g.castShadow = false;
+        walls.add(g, box(L, 0.05, 0.07, p, q, RAIL_H - 0.05, M.mullion));
+      }
+    }
     for (const c of plan.columns) walls.add(extrude(c, WALL_H, M.column));
     for (const c of plan.cores) walls.add(extrude(c, WALL_H + 0.05, M.core));
     const swings = arcs.length ? new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(arcs), ARC) : null;
@@ -976,6 +1040,7 @@ export class LeaseScene {
     this.moving = null;
     this.marks = null;
     this.preview = null;
+    this.roomLayer = null;
     this.sunLayer = null;
   }
 
@@ -986,7 +1051,7 @@ export class LeaseScene {
       o.geometry?.dispose();
       o.element?.remove();
       if (o.isInstancedMesh) o.dispose();
-      if (name === 'marks' || name === 'preview') o.material?.dispose();
+      if (['marks', 'preview', 'roomLayer'].includes(name)) o.material?.dispose();
     });
     this.extras.remove(g);
     this[name] = null;
@@ -1037,6 +1102,67 @@ export class LeaseScene {
     }
     this.marks = g;
     this.extras.add(g);
+  }
+
+  // Rooms of the selected unit. show: { tags: [{ key, p, html }], room: { rects }, dims: [[a, b, text]], pins: [{ p, y, html, id }] }
+  setRooms(show) {
+    this.dropExtra('roomLayer');
+    if (!this.current || !show) return;
+    const g = new THREE.Group();
+    const y = this.current.elev + 0.3;
+    const label = (cls, html, p, h, data) => {
+      const el = document.createElement(data ? 'button' : 'div');
+      el.className = cls;
+      el.innerHTML = html;
+      if (data) {
+        Object.assign(el.dataset, data);
+        el.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.onPickRoom(data);
+        });
+      }
+      const lab = new CSS2DObject(el);
+      const [x, z] = this.to3(...p);
+      lab.position.set(x, y + h, z);
+      g.add(lab);
+    };
+    for (const [x0, y0, x1, y1] of show.room?.rects || []) {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, y1 - y0), new THREE.MeshBasicMaterial({ color: 0x0fd3e0, transparent: true, opacity: 0.38, depthWrite: false }));
+      const [x, z] = this.to3((x0 + x1) / 2, (y0 + y1) / 2);
+      m.rotation.x = -Math.PI / 2;
+      m.position.set(x, y + 0.09, z);
+      m.renderOrder = 4;
+      m.visible = !this.inside;
+      g.add(m);
+    }
+    const pts = [];
+    for (const [a, b, text] of show.dims || []) {
+      const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      const n = [(-(b[1] - a[1]) / L) * 0.12, ((b[0] - a[0]) / L) * 0.12];
+      for (const [p, q] of [[a, b], [[a[0] - n[0], a[1] - n[1]], [a[0] + n[0], a[1] + n[1]]], [[b[0] - n[0], b[1] - n[1]], [b[0] + n[0], b[1] + n[1]]]]) for (const e of [p, q]) {
+        const [x, z] = this.to3(...e);
+        pts.push(new THREE.Vector3(x, y + 0.12, z));
+      }
+      label('room-dim', text, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], 0.15);
+    }
+    if (pts.length) {
+      const l = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0x0b3a52, depthTest: false, transparent: true }));
+      l.renderOrder = 9;
+      g.add(l);
+    }
+    for (const t of show.tags || []) label('room-tag', t.html, t.p, 1, { room: t.key });
+    for (const t of show.pins || []) label(`room-pin ${t.id[0]}${t.on ? ' on' : ''}`, t.html, t.p, t.y, { pin: t.id });
+    this.roomLayer = g;
+    this.extras.add(g);
+    this.invalidate(false);
+  }
+  // from above, close enough to read one room
+  focusRoom([x0, y0, x1, y1]) {
+    const f = this.current;
+    if (!f) return;
+    const [x, z] = this.to3((x0 + x1) / 2, (y0 + y1) / 2);
+    const s = Math.max(5, x1 - x0, y1 - y0);
+    this.flyTo(new THREE.Vector3(x, f.elev + 0.3, z), new THREE.Vector3(x + s * 0.12, f.elev + s * 2, z + s * 0.42), 900);
   }
 
   // a partition being considered: tinted halves, the new wall and the doors it needs
@@ -1312,6 +1438,18 @@ export class LeaseScene {
         box(W, 0.95, 0.08, M.meetTable, 0, 0.48, D / 2);
         for (const s of [-0.36, 0.36]) box(0.6, 0.12, 0.38, M.linen, s, 0.58, D / 2 - 0.35);
         box(W - 0.02, 0.06, D * 0.5, M.sofa, 0, 0.55, -D / 4 + 0.05);
+      } else if (r.kind === 'toilet') {
+        box(W * 0.95, 0.4, D * 0.6, M.linen, 0, 0.2, -D * 0.12);
+        box(W, 0.75, D * 0.3, M.linen, 0, 0.38, D * 0.33);
+      } else if (r.kind === 'basin') {
+        box(W, 0.12, D, M.linen, 0, 0.82, 0);
+        box(W * 0.8, 0.7, D * 0.7, M.cabinet, 0, 0.38, 0);
+      } else if (r.kind === 'shower') {
+        box(W, 0.05, D, M.linen, 0, 0.03, 0);
+        box(W, 1.95, 0.02, M.roomGlass, 0, 1.0, -D / 2).castShadow = false;
+        box(0.05, 2.05, 0.05, M.roomFrame, W / 2 - 0.08, 1.05, D / 2 - 0.08);
+      } else if (r.kind === 'wardrobe') {
+        box(W, 2.2, D, M.cabinet, 0, 1.1, 0);
       } else if (r.kind === 'kitchen') {
         box(W, 0.88, D, M.cabinet, 0, 0.44, 0);
         box(W, 0.04, D + 0.02, M.meetTable, 0, 0.9, 0);
@@ -1457,6 +1595,7 @@ export class LeaseScene {
     this.controls.rotateSpeed = on ? -0.4 : 1;
     this.controls.enableZoom = this.controls.enablePan = !on;
     this.controls.maxPolarAngle = Math.PI * (on ? 0.62 : 0.495);
+    if (this.roomLayer) for (const o of this.roomLayer.children) if (!o.isCSS2DObject) o.visible = !on;
     this.showRoom();
     if (!changed) return;
     this.anims.delete('walk');

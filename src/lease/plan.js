@@ -14,6 +14,7 @@ export const KINDS = [
   ['column', 'Cột'],
   ['core', 'Lõi thang / kỹ thuật'],
   ['area', 'Ranh giới ô / phòng'],
+  ['balcony', 'Ban công, lô gia'],
   ['text', 'Chữ, tên phòng'],
 ];
 
@@ -307,7 +308,7 @@ export function samplePlanSpec(type = 'A') {
   return { type, W, H, walls, doors, windows, areas, rooms, texts, cols, core: [[15, 8], [27, 8], [27, 16], [15, 16]], north: -25 };
 }
 
-const DOOR_W = { DOOR_D12: 1.2, DOOR_S09: 0.9 };
+const DOOR_W = { DOOR_D12: 1.2, DOOR_S09: 0.9, DOOR_SL18: 1.8 };
 
 // `type`: one of the letters above, or a drawing description of the same shape (towers.js)
 export function sampleDxf(type = 'A') {
@@ -343,6 +344,13 @@ export function sampleDxf(type = 'A') {
     d.line('0', [1.2, 0], [1.2, 0.6]);
     d.arc('0', [0, 0], 0.6, 0, 90);
     d.arc('0', [1.2, 0], 0.6, 90, 180);
+  });
+  block('DOOR_SL18', () => {
+    // sliding: two leaves side by side on their own rails
+    d.line('0', [0, -0.04], [0.95, -0.04]);
+    d.line('0', [0.85, 0.04], [1.8, 0.04]);
+    d.line('0', [0, -0.04], [0, 0.04]);
+    d.line('0', [1.8, -0.04], [1.8, 0.04]);
   });
   block('WIN_18', () => {
     for (const y of [-0.15, -0.03, 0.03, 0.15]) d.line('0', [0, y], [1.8, y]);
@@ -405,6 +413,7 @@ export function sampleDxf(type = 'A') {
   for (const o of s.windows) d.insert('A-GLAZ', o.block, o.p, o.rot);
   for (const c of s.cols) d.poly('S-COLS', [[c[0] - 0.3, c[1] - 0.3], [c[0] + 0.3, c[1] - 0.3], [c[0] + 0.3, c[1] + 0.3], [c[0] - 0.3, c[1] + 0.3]]);
   d.poly('A-CORE', s.core);
+  for (const b of s.balconies || []) d.poly('A-BALC', b);
   for (const a of s.areas) {
     d.poly('A-AREA', a.poly);
     const lp = labelPoint(a.poly);
@@ -610,6 +619,7 @@ export function guessKind(L) {
   if (/GLAZ|WIN|CUA[ _-]?SO|WINDOW|KINH/.test(n) || (L.INSERT && /WIN|CUASO|CUA_SO/.test(blocks))) return 'window';
   if (/DOOR|CUA[ _-]?DI|^CUA$/.test(n) || (L.INSERT && /DOOR|CUADI|CUA_DI/.test(blocks))) return 'door';
   if (/WALL|TUONG/.test(n)) return 'wall';
+  if (/BALC|BAN[ _-]?CONG|LO[ _-]?GIA|LOGGIA|TERRACE/.test(n)) return 'balcony';
   if (/COL|COT/.test(n)) return 'column';
   if (/CORE|LOI|STAIR|LIFT|THANG|ELEV/.test(n)) return 'core';
   if (/IDEN|TEXT|ANNO|CHU|TEN|LABEL/.test(n)) return 'text';
@@ -933,6 +943,8 @@ export function recognizePlan(doc, mapping, opts = {}) {
       });
   const columns = closedPolys('column');
   const cores = closedPolys('core');
+  const balconies = closedPolys('balcony').filter((p) => polygonArea(p) >= 0.5).map((poly) => ({ poly, area: polygonArea(poly) }));
+  joinBalconies(openings, balconies);
   const texts = ents.filter((e) => e.type === 'TEXT' && e.text).map((e) => ({ p: S(e.p), text: e.text, layer: e.layer, kind: kindOf(e.layer) }));
 
   const areas = [];
@@ -1001,6 +1013,7 @@ export function recognizePlan(doc, mapping, opts = {}) {
     openings,
     columns,
     cores,
+    balconies,
     areas,
     texts,
     lines2d,
@@ -1024,6 +1037,31 @@ export function recognizePlan(doc, mapping, opts = {}) {
     },
     warnings,
   };
+}
+
+// A door or window that gives on to a balcony. The door is glazed: for light, outlook and sun it counts as a window
+// down to the floor (`leaf`), and one can walk through it. `out` points outside, `over` is the depth of the balcony,
+// taken as the depth of the one above too, which keeps the high sun out.
+function joinBalconies(openings, balconies) {
+  for (const o of openings) {
+    for (const [i, b] of balconies.entries()) {
+      const n = [-o.u[1], o.u[0]];
+      const at = (k) => pointInPolygon(add(o.c, mul(n, k * (o.t / 2 + 0.3))), b.poly);
+      if (at(1) === at(-1)) continue;
+      const out = at(1) ? n : mul(n, -1);
+      const over = Math.max(...b.poly.map((p) => dot(sub(p, o.c), out))) - o.t / 2;
+      Object.assign(o, { balcony: i, out, over: Math.max(0, over) });
+      if (o.kind === 'door') Object.assign(o, { kind: 'window', leaf: true, slide: !o.swing });
+      break;
+    }
+  }
+}
+// the open sides of a balcony, where the railing stands
+export function railings(plan, b) {
+  return outlineEdges(b.poly).filter(([p, q]) => {
+    const m = mul(add(p, q), 0.5);
+    return len(sub(q, p)) > 0.1 && !plan.walls.some((w) => distToSeg(m, w.a, w.b) < w.t / 2 + 0.15) && !plan.openings.some((o) => distToSeg(m, sub(o.c, mul(o.u, o.w / 2)), add(o.c, mul(o.u, o.w / 2))) < o.t / 2 + 0.15);
+  });
 }
 
 // Recompute the derived fields (bbox, footprint, areas, stats) after walls, openings, columns, cores or
@@ -1065,6 +1103,29 @@ export function finalizePlan(plan) {
 }
 
 // ---------------------------------------------------------------- leasing analytics
+// Hours of direct sun through a set of windows ({ c, bearing, over }) on one day; `times`: the half hours with sun.
+export function directSun(windows, { day, north = 0, obstacles = null, elev = 0 }) {
+  const out = { morning: 0, afternoon: 0, shaded: 0, times: [] };
+  for (let h = 6; h <= 18; h += 0.5) {
+    const s = sunPosition(siteDate(day, h));
+    if (s.el < 5) continue;
+    const sv = [Math.sin(s.az * RAD), Math.cos(s.az * RAD)];
+    const db = (s.az + north) * RAD;
+    const te = Math.tan(s.el * RAD);
+    const facingSun = windows.filter((w) => {
+      const wb = w.bearing * RAD;
+      const k = dot(sv, [Math.sin(wb), Math.cos(wb)]);
+      return k > 0.17 && !(w.over && STOREY - (w.over / k) * te < 0.3);
+    });
+    if (!facingSun.length) continue;
+    const hit = !obstacles?.length || facingSun.some((w) => !blockedBy(obstacles, w.c, elev + WINDOW_MID, Math.sin(db), Math.cos(db), te));
+    if (hit) {
+      out[h < 12 ? 'morning' : 'afternoon'] += 0.5;
+      out.times.push(h);
+    } else out.shaded += 0.5;
+  }
+  return out;
+}
 export function analyzeUnit(plan, unit, { day = '2026-12-22', obstacles = null, elev = 0 } = {}) {
   const poly = unit.poly;
   const nearEdge = (p, tol) => poly.some((q, i) => distToSeg(p, q, poly[(i + 1) % poly.length]) < tol);
@@ -1075,7 +1136,8 @@ export function analyzeUnit(plan, unit, { day = '2026-12-22', obstacles = null, 
     let n = [-o.u[1], o.u[0]];
     if (o.kind === 'window') {
       // outward: the side that is outside the floor footprint (falls back to "away from centre")
-      if (plan.footprint && !plan.footprint.leaked) {
+      if (o.out) n = o.out;
+      else if (plan.footprint && !plan.footprint.leaked) {
         if (plan.footprint.inside(add(o.c, mul(n, o.t / 2 + 0.4)))) n = mul(n, -1);
       } else if (dot(sub(o.c, center), n) < 0) n = mul(n, -1);
       if (!pointInPolygon(add(o.c, mul(n, -0.6)), poly)) continue;
@@ -1094,23 +1156,8 @@ export function analyzeUnit(plan, unit, { day = '2026-12-22', obstacles = null, 
     facing[c] = (facing[c] || 0) + 1;
   }
   // direct sun through this unit's windows, hour by hour (no shading by neighbours)
-  const sunHours = { morning: 0, afternoon: 0 };
-  let shadedHours = 0;
-  for (let h = 6; h <= 18; h += 0.5) {
-    const s = sunPosition(siteDate(day, h));
-    if (s.el < 5) continue;
-    const sv = [Math.sin(s.az * RAD), Math.cos(s.az * RAD)];
-    const db = (s.az + plan.north) * RAD;
-    const te = Math.tan(s.el * RAD);
-    const facingSun = windows.filter((w) => {
-      const wb = w.bearing * RAD;
-      return dot(sv, [Math.sin(wb), Math.cos(wb)]) > 0.17;
-    });
-    if (!facingSun.length) continue;
-    const hit = !obstacles?.length || facingSun.some((w) => !blockedBy(obstacles, w.c, elev + WINDOW_MID, Math.sin(db), Math.cos(db), te));
-    if (hit) sunHours[h < 12 ? 'morning' : 'afternoon'] += 0.5;
-    else shadedHours += 0.5;
-  }
+  const { morning, afternoon, shaded: shadedHours } = directSun(windows, { day, north: plan.north, obstacles, elev });
+  const sunHours = { morning, afternoon };
   const core = plan.cores[0] ? polygonCentroid(plan.cores[0]) : center;
   const entrance = doors[0] || null;
   return {
@@ -1129,7 +1176,8 @@ export function analyzeUnit(plan, unit, { day = '2026-12-22', obstacles = null, 
 }
 
 // ---------------------------------------------------------------- fit-out (desk layout)
-export const OPENING = { sill: 0.6, head: 2.7 };
+export const OPENING = { sill: 0.6, head: 2.7, door: 2.25 };
+const STOREY = 3; // clear height under the slab (or the balcony) above
 export const DENSITY = {
   airy: { label: 'Thoáng', along: 1.6, aisle: 1.6 },
   std: { label: 'Tiêu chuẩn', along: 1.4, aisle: 1.2 },
@@ -1168,7 +1216,7 @@ export function fitForNeed(plan, unit, need = {}) {
   const nearBB = (a, b, m = 2) => Math.max(a[0], b[0]) > bb.minX - m && Math.min(a[0], b[0]) < bb.maxX + m && Math.max(a[1], b[1]) > bb.minY - m && Math.min(a[1], b[1]) < bb.maxY + m;
   const walls = plan.walls.filter((w) => nearBB(w.a, w.b));
   const wins = plan.openings.filter((o) => o.kind === 'window').map((o) => [sub(o.c, mul(o.u, o.w / 2)), add(o.c, mul(o.u, o.w / 2))]).filter(([a, b]) => nearBB(a, b, 1));
-  const doors = plan.openings.filter((o) => o.kind === 'door' && nearBB(o.c, o.c, 2));
+  const doors = plan.openings.filter((o) => (o.kind === 'door' || o.leaf) && nearBB(o.c, o.c, 2));
   const solids = [...plan.columns, ...plan.cores];
   const placed = [];
   const overlaps = (r, q) => r[0] < q[2] - 0.01 && r[2] > q[0] + 0.01 && r[1] < q[3] - 0.01 && r[3] > q[1] + 0.01;
@@ -1320,7 +1368,7 @@ function layoutDesks(plan, unit, D, extra = []) {
     const r = len(sub(b, a)) / 2 + 2;
     return m[0] > bb.minX - r && m[0] < bb.maxX + r && m[1] > bb.minY - r && m[1] < bb.maxY + r;
   });
-  const doors = plan.openings.filter((o) => o.kind === 'door').map((o) => [o.c, o.w / 2 + 1.1]);
+  const doors = plan.openings.filter((o) => o.kind === 'door' || o.leaf).map((o) => [o.c, o.w / 2 + 1.1]);
   const solids = [...plan.columns, ...plan.cores];
   // most obstacles are far from most points: a box around each (grown by its clearance) settles those without measuring
   const boxOf = (pts, r) => [Math.min(...pts.map((q) => q[0])) - r - 1e-6, Math.min(...pts.map((q) => q[1])) - r - 1e-6, Math.max(...pts.map((q) => q[0])) + r + 1e-6, Math.max(...pts.map((q) => q[1])) + r + 1e-6];
@@ -1415,7 +1463,8 @@ export function sightLines(plan) {
   const segs = [];
   for (const w of plan.walls) segs.push([w.a, w.b, 0]);
   for (const s of [...plan.columns, ...plan.cores]) s.forEach((q, i) => segs.push([q, s[(i + 1) % s.length], 0]));
-  for (const o of plan.openings) if (o.kind === 'window') segs.push([sub(o.c, mul(o.u, o.w / 2)), add(o.c, mul(o.u, o.w / 2)), 1]);
+  for (const o of plan.openings) if (o.kind === 'window' && !(o.leaf && plan.balconies?.[o.balcony])) segs.push([sub(o.c, mul(o.u, o.w / 2)), add(o.c, mul(o.u, o.w / 2)), 1]);
+  for (const b of plan.balconies || []) for (const [p, q] of railings(plan, b)) segs.push([p, q, 1]);
   const look = (p, d) => {
     let t = Infinity;
     let win = 0;
@@ -1569,6 +1618,9 @@ export function* sunRaysInSteps(plan, day, { step = 0.5, from = 6, to = 18, dt =
         }
         if (win) {
           const z = height + tMin * tanEl;
+          const o = wins[win - 1];
+          // the balcony above cuts off the high sun
+          if (o.over && z + (o.over / Math.max(0.05, Math.abs(vx * o.out[0] + vy * o.out[1]))) * tanEl > STOREY) continue;
           if (z > OPENING.sill && z < OPENING.head) hits.push(j * nx + i, (win - 1) * T + ti);
         }
       }

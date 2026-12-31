@@ -383,6 +383,7 @@ export const SOLUTIONS = [
     shots: ['shots/lease-tower.jpg', 'shots/lease-ops.jpg', 'shots/lease-money.jpg', 'shots/lease-walk.jpg', 'shots/lease-compare.jpg', 'shots/lease-parking.jpg', 'shots/lease-photo.jpg', 'shots/lease-split.jpg', 'shots/lease-floor.jpg', 'shots/lease-deal.jpg', 'shots/lease-furnish.jpg', 'shots/lease-building.jpg', 'shots/lease-broker.jpg', 'shots/lease-admin.jpg'],
     highlights: [
       'Bốn tòa mẫu, có tổ hợp 32 tầng: hầm xe, cửa hàng, văn phòng trọn gói, văn phòng, tiện ích, căn hộ; tìm ô ở cả bốn tòa, so sánh 2 đến 4 ô, thuê nhiều tầng theo gói',
+      'Chi tiết đến từng phòng ngay trên 3D: kích thước, hướng, cửa mở chiều nào, cửa sổ, ban công, giờ nắng, tường giáp gì; sale chép sẵn điểm nổi bật và lưu ý để gửi khách',
       'Vận hành sau khi ký (mô phỏng): lịch xem, cọc, bàn giao, điện nước, hóa đơn, công nợ, sự cố, dịch vụ thêm; khách thuê có trang riêng để tự làm',
       'Chủ tòa thấy mỗi tháng mất bao nhiêu tiền vì ô trống, hợp đồng nào sắp hết hạn ngay trên mô hình 3D, và danh sách việc nên làm trước',
       'Ô khó cho thuê hoặc khách lớn trả cả sàn: thử chia thành 2 đến 6 ô hay gộp ô trên 3D (cửa, cửa sổ, chỗ ngồi từng phần), so bằng tiền với chờ, giảm giá, tặng tháng miễn phí',
@@ -404,6 +405,7 @@ export const SOLUTIONS = [
     audience: 'Chủ đầu tư, đơn vị quản lý và cho thuê tòa nhà văn phòng hạng B/B+, nhà xưởng xây sẵn trong KCN; công ty môi giới (bản white-label)',
     proof: 'Bản demo đọc bản vẽ DXF, PDF vector và ảnh chụp mặt bằng (file mẫu tổng hợp) bằng bộ nhận dạng chạy trên trình duyệt, không gửi file đi đâu; nhà lân cận lấy từ OpenStreetMap; chia, gộp ô và phép tính dòng tiền chạy thật, nhập được danh sách hợp đồng thật từ CSV; hợp đồng ban đầu, lead, lượt xem, môi giới, giữ chỗ và trao đổi giá là mô phỏng, lưu trên trình duyệt; phương án nội thất gửi qua link chạy thật, không cần máy chủ.',
     features: [
+      ['Hồ sơ từng phòng, ô, tầng và khu nhiều tầng từ bản vẽ; thông tin bàn giao, giá điện nước, quy định do chủ tòa nhập (tòa mẫu là mô phỏng); phiếu thông tin để in', 'demo'],
       ['Đọc DXF (mm/cm/m) và PDF vector giữ lớp từ AutoCAD, tự đoán vai trò từng lớp, ghép nét song song thành tường, đặt cửa theo ký hiệu', 'demo'],
       ['Ảnh chụp hoặc bản scan mặt bằng → 3D: nắn phối cảnh, tìm tường ngang dọc, cửa, cửa sổ, cột, phòng; cần nhập một kích thước thật, tường chéo và tường cong thì sửa tay', 'demo'],
       ['Trình sửa 2D: thêm, xóa tường, cửa, cửa sổ, cột, ô thuê; bắt dính, hoàn tác; chỉnh hướng Bắc', 'demo'],

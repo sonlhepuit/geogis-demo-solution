@@ -11,8 +11,8 @@ for (const [k, make] of Object.entries(TYPES)) {
   if (process.env.V) console.log(k, p.areas.length, p.warnings);
   assert.equal(p.areas.length, s.areas.length, `${k}: units`);
   assert.deepEqual(p.areas.map((a) => a.name).sort(), s.areas.map((a) => a.name).sort(), `${k}: names`);
-  assert.equal(p.openings.filter((o) => o.kind === 'door').length, s.doors.length, `${k}: doors`);
-  assert.equal(p.openings.filter((o) => o.kind === 'window').length, s.windows.length, `${k}: windows`);
+  assert.equal(p.openings.filter((o) => o.kind === 'door' || o.leaf).length, s.doors.length, `${k}: doors`);
+  assert.equal(p.openings.filter((o) => o.kind === 'window' && !o.leaf).length, s.windows.length, `${k}: windows`);
   assert.equal(p.columns.length, s.cols.length, `${k}: columns`);
   assert.ok(!p.footprint.leaked, `${k}: closed outline`);
   assert.deepEqual(p.warnings || [], [], `${k}: no warnings`);

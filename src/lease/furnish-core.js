@@ -80,7 +80,7 @@ export function createSpace(plan, unit) {
   // facade glass closes the wall: treat it as a wall too
   const glass = plan.openings.filter((o) => o.kind === 'window').map((o) => ({ s: ends(o), t: o.t || 0.1 })).filter((g) => near(g.s[0], g.s[1], 0.6));
   const doors = plan.openings.filter((o) => {
-    if (o.kind !== 'door' || !near(o.c, o.c, 0.6)) return false;
+    if ((o.kind !== 'door' && !o.leaf) || !near(o.c, o.c, 0.6)) return false;
     const n = [-o.u[1] * 0.5, o.u[0] * 0.5];
     return pointInPolygon([o.c[0] + n[0], o.c[1] + n[1]], poly) || pointInPolygon([o.c[0] - n[0], o.c[1] - n[1]], poly);
   });

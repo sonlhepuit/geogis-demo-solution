@@ -3,6 +3,7 @@ import '../lighting/lighting.css';
 import './lease.css';
 import './money.css';
 import './service.css';
+import './rooms.css';
 import { mountChrome, packagePanelHTML, wireTabs, toast, downloadBlob, esc, fmt, lockedButton } from '../shared/layout.js';
 import { sampleDxf, parseDxf, layerSummary, recognizePlan, analyzeUnit, compass8, KINDS, SITE, fitOut, fitForNeed, leaseCost, costOf, COST, sunMap, sunRaysInSteps, sunStats, viewSpot, DENSITY } from './plan.js';
 import { LeaseScene, STATUS } from './scene.js';
@@ -22,6 +23,7 @@ import { createDesk } from './desk.js';
 import { createExploreUI } from './explore.js';
 import { createServiceUI } from './service.js';
 import { createTours } from './tours.js';
+import { createRoomUI } from './roomui.js';
 import { BUILDINGS, USES, askingRent, floorCode, floorText, floorsOf, hasDesks, infoOf, planOfType, resourcesOf, tenantName, useLabel } from './towers.js';
 
 // ---------------------------------------------------------------- page mode
@@ -607,6 +609,7 @@ function refreshExtras() {
     const decor = floorDecor(state.floor);
     scene.setDesks(decor ? (own && hasDesks(u) ? joinFits([decor, own]) : decor) : own);
   }
+  rooms.draw();
   $('sun-legend').hidden = !state.sunMapOn;
 }
 
@@ -662,6 +665,7 @@ function selectUnit(id, { tab = true, fly = false } = {}) {
     return selectUnit(next[0], { tab, fly });
   }
   if (state.unit !== id) {
+    state.room = state.pin = null;
     money.closePreview();
     furnish?.close();
     flushView();
@@ -731,6 +735,7 @@ async function openFurniture() {
   const u = state.units.get(state.unit);
   if (!u || furnish) return;
   const { openFurnish } = await import('./furnish.js');
+  scene.setRooms(null);
   if (furnish || state.unit !== u.id) return;
   if (state.floor !== u.floor) goFloor(u.floor);
   money.closePreview();
@@ -887,6 +892,7 @@ createWalkUI({
     esc,
     toast,
     plan: () => currentPlan(),
+    roomName: (u, p) => rooms.roomAt(u, p),
     units: () => floorUnits(state.floor),
     unit: () => state.units.get(state.unit) || null,
     onKey: () => stopTour(),
@@ -1086,6 +1092,36 @@ const newApp = {
 };
 const explore = createExploreUI(newApp);
 const service = createServiceUI(newApp);
+const rooms = createRoomUI({
+  state,
+  scene,
+  embed: EMBED,
+  L: (vi, en) => L(vi, en),
+  cmp: (d) => cmp(d),
+  money: (v) => fmtMoney(v),
+  plan: (k) => state.building.plans[k],
+  ctx: ctxNow,
+  elev: (n) => floorOf(n).elev,
+  floorOf,
+  floors: () => state.building.floors.filter((f) => !f.podium),
+  floorUnits,
+  profile: () => infoOf(state.bid)?.profile || null,
+  cost: (u) => costRows(u, peopleFor(u)).c,
+  selectUnit: (id, o) => selectUnit(id, o),
+  ask: (u, text) => openLeadForm(u, text),
+  save(ids, patch) {
+    for (const id of [ids].flat()) state.store.setUnit(id, patch);
+    unitsChanged();
+  },
+  copy: (lines, u) => copyText([...lines, ...(infoOf(state.bid) ? [L('Số liệu mô phỏng.', 'Simulated figures.')] : []), ...(canShare(state.bid) ? [`${L('Xem 3D', 'See it in 3D')}: ${linkFor(u ? { unit: u.id, src: 'copy' } : { src: 'copy' })}`] : [])].join('\n'), L('Đã chép, dán vào Zalo hoặc email.', 'Copied, ready to paste.')),
+  busy: () => !!furnish || !!preview,
+  reveal: (el) => reveal(el),
+  render() {
+    renderUnit();
+    renderOverview();
+  },
+  showTab: (t) => activeTab !== t && showTab(t),
+});
 function renderNew(tab) {
   if (!state.desk) return;
   if (tab === 'city') explore.renderCity($('p-city'));
@@ -1180,7 +1216,7 @@ function renderOverview() {
   const podium = state.building.floors.find((f) => f.podium);
   const N = state.need;
   $('p-overview').innerHTML = `
-    ${state.role === 'owner' && !EMBED ? money.hero() : ''}${ui.contactCard()}${ui.proposalCard()}
+    ${state.role === 'owner' && !EMBED ? money.hero() : ''}${ui.contactCard()}${ui.proposalCard()}${rooms.floorCard(state.floor)}
     <div class="block kpis">
       <div class="kpi"><b>${fmt(s.total)} m²</b><span>${L('Diện tích cho thuê (ước tính)', 'Leasable area (estimate)')}</span></div>
       <div class="kpi"><b style="color:var(--ok)">${fmt(s.vacA)} m²</b><span>${L('Còn trống', 'Vacant')} · ${s.vac.length} ${L('ô', 'units')}</span></div>
@@ -1309,6 +1345,7 @@ const tariffNow = (id = state.bid) => {
   const p = infoOf(id)?.profile;
   return p ? { car: p.carFee, bike: p.bikeFee } : {};
 };
+const peopleFor = (u) => (state.needOn && hasDesks(u) ? state.need.people : getFit(u).seats || Math.max(1, Math.round(u.area / (hasDesks(u) ? 8 : 30))));
 function costRows(u, people) {
   const c = leaseCost(u, { people, tariff: tariffNow() });
   const { service } = costOf(u);
@@ -1348,7 +1385,7 @@ function renderUnit() {
   const settings = state.store.settings();
   const facing = a.facing.map(([d, n]) => `${cmp(d)} (${n})`).join(', ') || L('Không có cửa sổ', 'No windows');
   const sunTotal = a.sunHours.morning + a.sunHours.afternoon;
-  const people = state.needOn && hasDesks(u) ? state.need.people : fit.seats || Math.max(1, Math.round(u.area / (hasDesks(u) ? 8 : 30)));
+  const people = peopleFor(u);
   const { c, rows } = costRows(u, people);
   const tips = [];
   if (a.sunHours.afternoon >= 2) tips.push(L('Có nắng chiều chiếu trực tiếp: nên tính rèm hoặc kính Low-E, máy lạnh công suất lớn hơn.', 'Direct afternoon sun: plan for blinds or low-E glass and more cooling.'));
@@ -1373,7 +1410,7 @@ function renderUnit() {
       <tr><td>${L('Nắng ngày', 'Sun on')} ${esc(state.day.split('-').reverse().join('/'))}</td><td>${sunTotal ? L(`Có nắng vào ô: sáng ${fmt(a.sunHours.morning, 1)} h · chiều ${fmt(a.sunHours.afternoon, 1)} h`, `Direct sun: morning ${fmt(a.sunHours.morning, 1)} h · afternoon ${fmt(a.sunHours.afternoon, 1)} h`) : L('Không có nắng trực tiếp', 'No direct sun')}<br><span class="small muted">${sm.litShare ? L(`${fmt(sm.litShare * 100)}% sàn có lúc được nắng chiếu, trung bình ${fmt(sm.avg, 1)} h/chỗ`, `${fmt(sm.litShare * 100)}% of the floor gets some sun, ${fmt(sm.avg, 1)} h on average`) : L('Sàn không có nắng chiếu tới', 'No sun reaches the floor')} · ${ctx ? L('đã tính bóng nhà lân cận (OSM)', 'incl. shade from neighbours (OSM)') : L('chưa tính nhà xung quanh', 'neighbours not included')}</span></td></tr>
       <tr><td>${L('Bàn giao', 'Available')}</td><td>${u.ready ? `${L('Từ', 'From')} ${esc(u.ready)}` : L('Đang có khách thuê', 'Currently leased')}${showTenant ? `<br><span class="small muted">${L('Khách thuê', 'Tenant')}: ${esc(u.tenant)}</span>` : ''}</td></tr>
     </table>
-    ${ui.contactCard()}${state.role === 'broker' ? ui.unitCard(u) : ''}
+    ${ui.contactCard()}${state.role === 'broker' ? ui.unitCard(u) : ''}${rooms.unitCard(u)}
     ${hasDesks(u) ? `<div class="block card-s fit-card">
       <div class="row between wrap gap-s"><b>🪑 ${L('Bố trí thử', 'Test fit')}</b>
         <div class="seg" id="dens">${Object.entries(DENSITY)
@@ -2330,7 +2367,7 @@ $('legend').addEventListener('click', (e) => {
 });
 $('pkg').innerHTML = packagePanelHTML('lease');
 document.querySelector('.side').addEventListener('click', (e) => {
-  if (ui.onClick(e) || money.onClick(e) || deals.onClick(e) || service.onClick(e) || explore.onClick(e)) return;
+  if (ui.onClick(e) || money.onClick(e) || deals.onClick(e) || service.onClick(e) || explore.onClick(e) || rooms.onClick(e)) return;
   const nu = e.target.closest('[data-need-unit]');
   if (nu) {
     state.needOn = true;
@@ -2346,7 +2383,7 @@ document.querySelector('.side').addEventListener('click', (e) => {
 });
 
 document.querySelector('.side').addEventListener('submit', (e) => service.onSubmit(e));
-document.querySelector('.side').addEventListener('change', (e) => service.onChange(e));
+document.querySelector('.side').addEventListener('change', (e) => rooms.onChange(e) || service.onChange(e));
 
 // ---------------------------------------------------------------- language switch (static labels carry data-en)
 function applyLang(lang) {
@@ -2365,6 +2402,7 @@ function applyLang(lang) {
   renderInfo();
   $('floor-sel').querySelectorAll('option').forEach((o) => (o.textContent = o.value ? `${floorText(Number(o.value), lang)}${floorOf(Number(o.value))?.use ? ` · ${useLabel(floorOf(Number(o.value)).use, lang)}` : ''}` : L('Toàn tòa', 'Whole building')));
   renderAll();
+  rooms.draw();
   applySun();
   updateSiteLine();
 }

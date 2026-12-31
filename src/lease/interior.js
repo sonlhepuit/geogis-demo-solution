@@ -163,7 +163,7 @@ export function buildInterior(plan, { rects, origin, height, finish }) {
   const boards = [];
   const feet = [
     ...plan.walls,
-    ...plan.openings.filter((o) => o.kind === 'window').map((o) => ({ a: [0, 1].map((i) => o.c[i] - (o.u[i] * o.w) / 2), b: [0, 1].map((i) => o.c[i] + (o.u[i] * o.w) / 2), t: o.t })),
+    ...plan.openings.filter((o) => o.kind === 'window' && !o.leaf).map((o) => ({ a: [0, 1].map((i) => o.c[i] - (o.u[i] * o.w) / 2), b: [0, 1].map((i) => o.c[i] + (o.u[i] * o.w) / 2), t: o.t })),
     ...plan.cores.flatMap((c) => c.map((q, i) => ({ a: q, b: c[(i + 1) % c.length], t: 0 }))),
   ];
   for (const w of feet) {

@@ -1,6 +1,6 @@
 // Leasing Twin: walking through a floor. Plan coordinates in metres, no DOM and no three.js, so it runs in Node.
 // The floor becomes a grid of cells one can stand on; walls, glass, columns, the core and furniture are solid.
-import { pointInPolygon, distToSeg, sightLines } from './plan.js';
+import { pointInPolygon, distToSeg, sightLines, railings } from './plan.js';
 
 const BODY = 0.22; // half the width of a visitor
 const DOOR = 1; // width of the doorway of a glass room
@@ -48,14 +48,17 @@ export function roomDoor(plan, fit, room) {
 }
 
 export function walkGrid(plan, fit = null) {
-  const b = plan.bbox;
+  const decks = plan.balconies || [];
+  const out = decks.flatMap((d) => d.poly);
+  const b = { minX: Math.min(plan.bbox.minX, ...out.map((p) => p[0])), minY: Math.min(plan.bbox.minY, ...out.map((p) => p[1])), maxX: Math.max(plan.bbox.maxX, ...out.map((p) => p[0])), maxY: Math.max(plan.bbox.maxY, ...out.map((p) => p[1])) };
   const [W, H] = [b.maxX - b.minX, b.maxY - b.minY];
   const cell = Math.max(0.2, Math.sqrt((W * H) / 160000));
   const nx = Math.ceil(W / cell) + 1;
   const ny = Math.ceil(H / cell) + 1;
   const free = new Uint8Array(nx * ny);
   const at = (i, j) => [b.minX + (i + 0.5) * cell, b.minY + (j + 0.5) * cell];
-  const outline = plan.footprint && !plan.footprint.leaked ? plan.footprint.inside : () => true;
+  const floor = plan.footprint && !plan.footprint.leaked ? plan.footprint.inside : () => true;
+  const outline = (p) => floor(p) || decks.some((d) => pointInPolygon(p, d.poly));
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) free[j * nx + i] = outline(at(i, j)) ? 1 : 0;
   const within = new Uint8Array(free);
   // every cell in the box around some points that passes the test
@@ -97,9 +100,10 @@ export function walkGrid(plan, fit = null) {
   for (const d of doors) bar(add(d.c, d.u, -d.w / 2 + 0.2), add(d.c, d.u, d.w / 2 - 0.2), BODY + 0.15, 0, 1);
 
   for (const w of plan.walls) bar(w.a, w.b, w.t / 2 + BODY, BODY, 0);
-  for (const o of plan.openings) if (o.kind === 'window') bar(add(o.c, o.u, -o.w / 2), add(o.c, o.u, o.w / 2), o.t / 2 + BODY, 0, 0);
+  for (const o of plan.openings) if (o.kind === 'window' && !(o.leaf && decks[o.balcony])) bar(add(o.c, o.u, -o.w / 2), add(o.c, o.u, o.w / 2), o.t / 2 + BODY, 0, 0);
+  for (const d of decks) for (const [p, q] of railings(plan, d)) bar(p, q, BODY, BODY, 0);
   // narrow doors stay passable whatever the grid makes of them
-  for (const o of plan.openings) if (o.kind === 'door') bar(add(o.c, o.u, -Math.max(0.1, o.w / 2 - 0.15)), add(o.c, o.u, Math.max(0.1, o.w / 2 - 0.15)), o.t / 2 + BODY + 0.1, 0, 1);
+  for (const o of plan.openings) if (o.kind === 'door' || (o.leaf && decks[o.balcony])) bar(add(o.c, o.u, -Math.max(0.1, o.w / 2 - 0.15)), add(o.c, o.u, Math.max(0.1, o.w / 2 - 0.15)), o.t / 2 + BODY + 0.1, 0, 1);
   for (const s of [...plan.columns, ...plan.cores]) paint(s, BODY, (p) => pointInPolygon(p, s) || s.some((q, i) => distToSeg(p, q, s[(i + 1) % s.length]) < BODY), 0);
 
   // which cells can be reached from one another

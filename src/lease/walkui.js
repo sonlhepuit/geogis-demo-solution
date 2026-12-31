@@ -55,7 +55,9 @@ export function createWalkUI({ scene, host, app }) {
     const { p, dir } = scene.here();
     me.setAttribute('transform', `translate(${(p[0] - box.x).toFixed(2)} ${(box.y - p[1]).toFixed(2)}) rotate(${((-Math.atan2(dir[1], dir[0]) * 180) / Math.PI).toFixed(1)})`);
     const u = app.units().find((x) => pointInPolygon(p, x.poly));
-    const name = u ? `${L('Ô', 'Unit')} ${u.id}` : `${L('Tầng', 'Floor')} ${scene.current.n} · ${L('hành lang', 'corridor')}`;
+    const deck = !u && app.plan().balconies?.some((b) => pointInPolygon(p, b.poly));
+    const room = u && app.roomName?.(u, p);
+    const name = u ? `${L('Ô', 'Unit')} ${u.id}${room ? ` · ${room}` : ''}` : deck ? L('Ban công', 'Balcony') : `${L('Tầng', 'Floor')} ${scene.current.n} · ${L('hành lang', 'corridor')}`;
     if (name !== place) card.querySelector('.wk-place').textContent = place = name;
   }
 
